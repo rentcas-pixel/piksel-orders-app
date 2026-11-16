@@ -2,6 +2,8 @@ import { addDays, formatInvoiceDate } from '@/lib/invoice-utils';
 import type { MistralReceivedInvoiceExtraction } from '@/lib/mistral-received-invoice-ocr';
 import {
   computeReceivedInvoiceTotals,
+  isReceivedInvoiceVatConsistent,
+  preferReceivedInvoiceNumber,
   ReceivedInvoiceService,
 } from '@/lib/received-invoice-service';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -121,6 +123,44 @@ export async function scanReceivedInvoiceFile(
   return payload.data;
 }
 
+function pickConsistentAmounts(
+  input: ReceivedInvoiceInput,
+  existing: ReceivedInvoice
+): Pick<ReceivedInvoiceInput, 'amount' | 'vat_amount' | 'total_amount'> {
+  const incomingConsistent = isReceivedInvoiceVatConsistent(input);
+  const existingConsistent = isReceivedInvoiceVatConsistent(existing);
+  if (incomingConsistent || !existingConsistent) {
+    return {
+      amount: input.amount,
+      vat_amount: input.vat_amount,
+      total_amount: input.total_amount,
+    };
+  }
+  return {
+    amount: existing.amount,
+    vat_amount: existing.vat_amount,
+    total_amount: existing.total_amount,
+  };
+}
+
+function mergeReceivedInvoiceUpdate(
+  input: ReceivedInvoiceInput,
+  existing: ReceivedInvoice
+): ReceivedInvoiceInput {
+  return {
+    ...input,
+    ...pickConsistentAmounts(input, existing),
+    invoice_number: preferReceivedInvoiceNumber(input.invoice_number, existing.invoice_number),
+    seller_company_code: input.seller_company_code?.trim() || existing.seller_company_code || null,
+    seller_vat_code: input.seller_vat_code?.trim() || existing.seller_vat_code || null,
+    seller_address: input.seller_address?.trim() || existing.seller_address || null,
+    payment_date: input.payment_date || existing.payment_date || null,
+    notes: input.notes?.trim() || existing.notes || null,
+    file_url: input.file_url || existing.file_url || null,
+    file_name: input.file_name || existing.file_name || null,
+  };
+}
+
 export async function saveReceivedInvoiceFromExtraction(
   file: File,
   input: ReceivedInvoiceInput,
@@ -133,7 +173,11 @@ export async function saveReceivedInvoiceFromExtraction(
   let action: 'created' | 'updated';
 
   if (duplicate) {
-    invoice = await ReceivedInvoiceService.update(duplicate.id, input, client);
+    invoice = await ReceivedInvoiceService.update(
+      duplicate.id,
+      mergeReceivedInvoiceUpdate(input, duplicate),
+      client
+    );
     action = 'updated';
   } else {
     invoice = await ReceivedInvoiceService.create(input, client);
@@ -145,7 +189,7 @@ export async function saveReceivedInvoiceFromExtraction(
     invoice = await ReceivedInvoiceService.update(
       invoice.id,
       {
-        ...input,
+        ...mergeReceivedInvoiceUpdate(input, invoice),
         file_url: uploaded.file_url,
         file_name: uploaded.file_name,
       },

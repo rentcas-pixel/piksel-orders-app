@@ -12,6 +12,7 @@ import {
   getExpenseCategoryLabel,
   formatReceivedInvoiceAmount,
   ReceivedInvoiceService,
+  sameMonthSameAmountGroupSizes,
 } from '@/lib/received-invoice-service';
 import { downloadReceivedInvoiceFile } from '@/lib/received-invoice-file';
 import { downloadReceivedInvoicesZip } from '@/lib/received-invoice-zip';
@@ -158,6 +159,8 @@ export function ReceivedInvoicesTable({
     () => formatInvoiceListPeriodLabel({ month, year, dateFrom, dateTo }),
     [month, year, dateFrom, dateTo]
   );
+
+  const sameAmountCounts = useMemo(() => sameMonthSameAmountGroupSizes(invoices), [invoices]);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -405,10 +408,17 @@ export function ReceivedInvoicesTable({
               sorted.map((invoice) => {
                 const payment = receivedToPaymentRow(invoice);
                 const hasFile = Boolean(invoice.file_url);
+                const sameAmountCount = sameAmountCounts.get(invoice.id) ?? 0;
+                const needsAmountReview = sameAmountCount > 1;
+                const amountReviewTitle =
+                  'Šį mėnesį ši įmonė turi kitą sąskaitą su ta pačia suma. Patikrink, ar tai ne dublikatas.';
                 return (
                   <tr
                     key={invoice.id}
-                    className={`cursor-pointer ${portalRowHoverClass}`}
+                    className={`cursor-pointer ${portalRowHoverClass} ${
+                      needsAmountReview ? 'bg-yellow-50 dark:bg-yellow-950/30' : ''
+                    }`}
+                    title={needsAmountReview ? amountReviewTitle : undefined}
                     onClick={() => onOpenInvoice(invoice)}
                     onMouseEnter={() => {
                       if (hasFile) showPreview(invoice);
@@ -419,7 +429,17 @@ export function ReceivedInvoicesTable({
                       {formatDate(invoice.invoice_date)}
                     </td>
                     <td className={`${portalTdClass} font-medium text-gray-900 dark:text-white`}>
-                      {invoice.seller_name}
+                      <div className="flex items-center gap-2">
+                        <span className="min-w-0 truncate">{invoice.seller_name}</span>
+                        {needsAmountReview ? (
+                          <span
+                            className="inline-flex shrink-0 rounded-full bg-yellow-200 px-2 py-0.5 text-[11px] font-semibold text-yellow-950 dark:bg-yellow-400/20 dark:text-yellow-100"
+                            title={amountReviewTitle}
+                          >
+                            Patikrink
+                          </span>
+                        ) : null}
+                      </div>
                     </td>
                     <td className={`${portalTdClass} font-medium text-gray-900 dark:text-white`}>
                       {invoice.invoice_number || '—'}
