@@ -1,0 +1,26 @@
+---
+description: EditOrderModal open flow + reklamos plano XLSX export taisyklės agentams
+globs: src/components/EditOrderModal.tsx,src/lib/export-reklamos-planas.ts,src/lib/export-excel.ts,src/lib/xlsx-embed-logo.ts,src/lib/reklamos-planas-*.ts,src/lib/campaign-calculator.ts,src/lib/campaign-intensity.ts,scripts/verify-export-xlsx.ts
+alwaysApply: false
+---
+
+# Order modal + XLS export
+
+Prieš keičiant šiuos failus, skaityk pilną gido: `docs/agent-order-modal-xlsx.md`.
+
+## Modal open (sutrumpinta)
+
+- Eilutės click → `onEditOrder` → `EditOrderModal` (`isOpen={!!order}`). Nėra atskiro details-only modalо.
+- Open load: forma + spec price, quote, billing periods; internal → price sync + export partners list; agency → city OTS; comments/invoice status iškart; reminders/printscreens po 500ms.
+- **XLS negeneruojamas** ant open — tik partnerių sąrašas. Excel/ZIP tik mygtuko handler’iuose.
+
+## XLSX (sutrumpinta)
+
+- Entry: `downloadReklamosPlanas` / `Combined` / `PostCampaign` / `Zip` iš `export-reklamos-planas.ts`.
+- Pipeline: calculator → `buildWorksheet` → write → `embedLogoInXlsx` → freeze panes → download.
+- Viaduktai: throw (neimplementuota).
+- Layout = reference XLS (COL, merges, 2 eilutės/ekranas). Nemaišyti su `downloadExcel`.
+- Partner: nuolaida be bundles; bendras: bundles. XLSX kaina, sumos ir galutinė visada formulės (`Z*(1-AA)`, SUM/AVERAGE, `AB_viso*(1-apimtis-laikotarpis)`), net jei yra `screenPrices` / `finalPrice` / `total`.
+- Post-campaign: Parodyta/Skirtumas, be kainų; grid nėra.
+
+Keičiant totals, stulpelius ar partner vs combined — atnaujink ir `docs/agent-order-modal-xlsx.md` jei elgesys keičiasi.

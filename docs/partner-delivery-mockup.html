@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Piksel — partnerių siuntimo mockup</title>
+  <style>
+    :root {
+      --bg: #e8edf2;
+      --surface: #ffffff;
+      --ink: #111827;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --sky: #0e7490;
+      --sky-border: #5eead4;
+      --sky-soft: #ecfeff;
+      --violet: #6d28d9;
+      --green: #15803d;
+      --green-soft: #dcfce7;
+      --amber: #b45309;
+      --amber-soft: #fef3c7;
+      --font: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+      --mono: "IBM Plex Mono", ui-monospace, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font);
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #dbeafe 0%, transparent 55%),
+        radial-gradient(900px 500px at 100% 0%, #e2e8f0 0%, transparent 50%),
+        var(--bg);
+    }
+
+    .shell {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    .top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .top h1 { margin: 0; font-size: 1.35rem; letter-spacing: -0.02em; }
+    .top p { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 4px;
+      background: rgba(255,255,255,0.7);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+    }
+
+    .tabs button {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .tabs button[aria-selected="true"] {
+      background: var(--ink);
+      color: #fff;
+    }
+
+    .panel { display: none; }
+    .panel.is-active { display: block; }
+
+    .backdrop {
+      border-radius: 16px;
+      border: 1px solid #cbd5e1;
+      background: linear-gradient(180deg, rgba(15,23,42,0.14), rgba(15,23,42,0.26));
+      padding: 28px 16px 40px;
+    }
+
+    .modal {
+      max-width: 720px;
+      margin: 0 auto;
+      background: var(--surface);
+      border-radius: 14px;
+      border: 1px solid #d1d5db;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+      overflow: hidden;
+    }
+
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .modal-head h2 { margin: 0; font-size: 1.25rem; }
+    .modal-head .meta { margin: 2px 0 0; color: var(--muted); font-size: 0.9rem; }
+
+    .modal-body { padding: 18px 20px 22px; }
+
+    .weeks {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #374151;
+      margin-bottom: 10px;
+    }
+
+    .sums {
+      background: #f8fafc;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.84rem;
+      margin-bottom: 18px;
+    }
+
+    .sums .row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 4px;
+      color: #4b5563;
+    }
+
+    .sums .row.total {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--line);
+      font-weight: 750;
+      color: var(--ink);
+    }
+
+    .field-label {
+      font-size: 0.95rem;
+      font-weight: 750;
+      margin: 0 0 4px;
+    }
+
+    .hint {
+      margin: 0 0 12px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid #d1d5db;
+      background: #fff;
+      color: #1f2937;
+      font: inherit;
+      font-size: 0.84rem;
+      font-weight: 650;
+      padding: 7px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+
+    .chip:hover { background: #f0f9ff; border-color: #7dd3fc; }
+    .chip .dl { color: #0284c7; font-size: 0.95rem; line-height: 1; }
+    .chip .n { color: #9ca3af; font-weight: 500; font-size: 0.78rem; }
+
+    /* Išsiųsta — vos vos geltona */
+    .chip.sent {
+      background: #fffbeb;
+      border-color: #fde68a;
+      color: #78350f;
+    }
+    .chip.sent .dl { color: #ca8a04; }
+    .chip.sent .n { color: #a16207; }
+    .chip.sent:hover { background: #fef3c7; border-color: #fcd34d; }
+
+    /* Partneris patvirtino — šviesiai žalia */
+    .chip.confirmed {
+      background: #ecfdf5;
+      border-color: #a7f3d0;
+      color: #065f46;
+    }
+    .chip.confirmed .dl { color: #059669; }
+    .chip.confirmed .n { color: #047857; }
+    .chip.confirmed:hover { background: #d1fae5; border-color: #6ee7b7; }
+
+    .chip.piksel { /* Piksel lieka neutralus — Siųsti jo neliečia */ }
+
+    .chip.bendras {
+      border-color: #ddd6fe;
+      color: #5b21b6;
+    }
+    .chip.bendras .dl { color: #7c3aed; }
+    .chip.bendras:hover { background: #f5f3ff; border-color: #c4b5fd; }
+
+    .send-row {
+      margin-top: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn-send {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border: 1.5px solid #111827;
+      background: #fff;
+      color: #111827;
+      font: inherit;
+      font-size: 0.9rem;
+      font-weight: 750;
+      padding: 9px 16px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+
+    .btn-send:hover { background: #f8fafc; }
+    .btn-send svg { width: 16px; height: 16px; }
+
+    .comments {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+    }
+
+    .box {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      min-height: 88px;
+      background: #fafafa;
+      padding: 10px 12px;
+      font-size: 0.84rem;
+      color: #9ca3af;
+    }
+
+    .box-label {
+      font-size: 0.8rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+      color: #374151;
+    }
+
+    .legend {
+      display: none;
+    }
+
+    /* Email */
+    .mail-stage { max-width: 640px; margin: 0 auto; }
+
+    .mail-chrome {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.12);
+    }
+
+    .mail-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      background: #eef2f7;
+      border-bottom: 1px solid #dbe2ea;
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .mail-headers {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+      font-size: 0.84rem;
+    }
+
+    .mail-headers div {
+      display: grid;
+      grid-template-columns: 52px 1fr;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .mail-headers span { color: var(--muted); font-weight: 600; }
+    .mail-headers .subject {
+      margin-top: 8px;
+      font-size: 1.05rem;
+      font-weight: 750;
+    }
+
+    .mail-body {
+      padding: 22px;
+      background: #fff;
+      line-height: 1.55;
+      font-size: 0.95rem;
+    }
+
+    .mail-body p { margin: 0 0 12px; }
+
+    .mail-cta-wrap { margin: 22px 0 18px; text-align: center; }
+
+    .mail-cta {
+      display: inline-block;
+      background: #0f172a;
+      color: #fff !important;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.92rem;
+      padding: 12px 22px;
+      border-radius: 8px;
+    }
+
+    .mail-cta-note {
+      margin: 10px 0 0;
+      font-size: 0.72rem;
+      color: #9ca3af;
+    }
+
+    .attachment {
+      margin: 0 18px 18px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px dashed #cbd5e1;
+      border-radius: 10px;
+      background: #f8fafc;
+      font-size: 0.84rem;
+    }
+
+    .attachment .ico {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: var(--green-soft);
+      color: var(--green);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 0.7rem;
+    }
+
+    .batch-note {
+      margin: 0 auto 14px;
+      max-width: 640px;
+      padding: 10px 14px;
+      background: var(--amber-soft);
+      color: var(--amber);
+      border-radius: 10px;
+      font-size: 0.82rem;
+      font-weight: 650;
+    }
+
+    .confirm-stage {
+      max-width: 420px;
+      margin: 40px auto 0;
+      text-align: center;
+    }
+
+    .confirm-card {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 36px 28px;
+    }
+
+    .confirm-card .logo {
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      font-size: 0.75rem;
+      color: #64748b;
+      margin-bottom: 18px;
+    }
+
+    .confirm-card h2 { margin: 0 0 6px; font-size: 1.2rem; }
+    .confirm-card .sub { margin: 0 0 22px; color: var(--muted); font-size: 0.9rem; }
+
+    .confirm-card .meta-box {
+      text-align: left;
+      background: #f8fafc;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.84rem;
+      margin-bottom: 20px;
+    }
+
+    .confirm-card .meta-box div {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 4px;
+    }
+
+    .confirm-card .meta-box span { color: var(--muted); }
+
+    .confirm-btn {
+      width: 100%;
+      border: 0;
+      background: #0f172a;
+      color: #fff;
+      font: inherit;
+      font-weight: 750;
+      font-size: 0.95rem;
+      padding: 13px 16px;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+
+    .confirm-fine { margin: 14px 0 0; font-size: 0.75rem; color: #9ca3af; }
+    .confirm-card .done {
+      display: none;
+      margin-top: 8px;
+      padding: 14px;
+      border-radius: 10px;
+      background: var(--green-soft);
+      color: var(--green);
+      font-weight: 750;
+    }
+    .confirm-card.is-done .confirm-btn,
+    .confirm-card.is-done .confirm-fine { display: none; }
+    .confirm-card.is-done .done { display: block; }
+
+    .caption {
+      margin: 14px auto 0;
+      max-width: 640px;
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    @media (max-width: 640px) {
+      .comments { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="top">
+      <div>
+        <h1>Partnerių delivery mockup</h1>
+        <p>Siųsti · spalvos ant owner mygtukų</p>
+      </div>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" data-tab="modal">Modalas</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="plan">Laiškas · planas</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="confirm">Patvirtinimas</button>
+      </div>
+    </div>
+
+    <section class="panel is-active" id="panel-modal" role="tabpanel">
+      <div class="backdrop">
+        <div class="modal">
+          <div class="modal-head">
+            <div>
+              <h2>JYSK | Rugpjūtis 4</h2>
+              <p class="meta">Dentsu | 5244</p>
+            </div>
+          </div>
+          <div class="modal-body">
+            <div class="weeks">W34 → W37</div>
+            <div class="sums">
+              <div class="row"><span>Rugpjūtis 2026 · 12 d.</span><span>3821,85 €</span></div>
+              <div class="row"><span>Rugsėjis 2026 · 13 d.</span><span>4140,33 €</span></div>
+              <div class="row total"><span>Viso</span><span>7962,18 €</span></div>
+            </div>
+
+            <div class="field-label">Reklamos planas</div>
+            <p class="hint">Excel parsisiunčiamas iš užsakymo duomenų</p>
+
+            <div class="chips" id="partner-chips">
+              <button type="button" class="chip" data-partner="Biciulis" title="Atsisiųsti"><span class="dl">⇩</span> Biciulis <span class="n">(1)</span></button>
+              <button type="button" class="chip" data-partner="Gijota" title="Atsisiųsti"><span class="dl">⇩</span> Gijota <span class="n">(2)</span></button>
+              <button type="button" class="chip" data-partner="Marijampole" title="Atsisiųsti"><span class="dl">⇩</span> Marijampole <span class="n">(2)</span></button>
+              <button type="button" class="chip" data-partner="Owexx" title="Atsisiųsti"><span class="dl">⇩</span> Owexx <span class="n">(10)</span></button>
+              <button type="button" class="chip piksel" data-partner="Piksel" title="Piksel — neįtraukiamas į Siųsti">
+                <span class="dl">⇩</span> Piksel <span class="n">(4)</span>
+              </button>
+              <button type="button" class="chip bendras" data-partner="Bendras" title="Bendras planas">
+                <span class="dl">⇩</span> Bendras
+              </button>
+            </div>
+
+            <div class="send-row">
+              <button type="button" class="btn-send" id="send-btn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M22 2L11 13" />
+                  <path d="M22 2L15 22L11 13L2 9L22 2Z" />
+                </svg>
+                Siųsti
+              </button>
+            </div>
+
+            <div class="comments">
+              <div>
+                <div class="box-label">Komentaras</div>
+                <div class="box">Rašyti komentarą…</div>
+              </div>
+              <div>
+                <div class="box-label">Printscreens ir Excel</div>
+                <div class="box">Failai / drop zona</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="caption">Kaip Pixelmator: chip’ai + Siųsti · statusas tik spalva</p>
+    </section>
+
+    <section class="panel" id="panel-plan" role="tabpanel">
+      <div class="batch-note">Batch: 4 atskiri laiškai (Biciulis, Gijota, Marijampole, Owexx) — žemiau vieno pavyzdys</div>
+      <div class="mail-stage">
+        <div class="mail-chrome">
+          <div class="mail-bar">1 / 4 · Owexx · renatas@piksel.lt</div>
+          <div class="mail-headers">
+            <div><span>Kam</span><strong>planai@owexx.lt</strong></div>
+            <div class="subject">JYSK | Rugpjūtis 4 — reklamos planas (Owexx)</div>
+          </div>
+          <div class="mail-body">
+            <p>Sveiki,</p>
+            <p>
+              siunčiame <strong>Owexx</strong> ekranų planą kampanijai
+              <strong>JYSK | Rugpjūtis 4</strong>.
+            </p>
+            <p>Planas prisegtas. Klipus atsiųsime vėliau.</p>
+            <div class="mail-cta-wrap">
+              <a class="mail-cta" href="#confirm" data-goto="confirm">✓ Patvirtinti gavimą</a>
+              <p class="mail-cta-note">Kiekvienas owneris gauna savo XLS + savo confirm nuorodą</p>
+            </div>
+            <p>Pagarbiai,<br />Renatas · <strong>Piksel</strong></p>
+          </div>
+          <div class="attachment">
+            <div class="ico">XLS</div>
+            <div>
+              <strong>JYSK-Rugpjūtis-4-Owexx.xlsx</strong><br />
+              <span style="color:#9ca3af;font-size:0.78rem">tik Owexx ekranai</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="caption">Vienas „Siųsti“ = N laiškų, ne vienas bendras</p>
+    </section>
+
+    <section class="panel" id="panel-confirm" role="tabpanel">
+      <div class="confirm-stage">
+        <div class="confirm-card" id="confirm-card">
+          <div class="logo">Piksel</div>
+          <h2>Patvirtinti gavimą</h2>
+          <p class="sub">Vienas paspaudimas pažymi, kad planą gavote.</p>
+          <div class="meta-box">
+            <div><span>Kampanija</span><strong>JYSK | Rugpjūtis 4</strong></div>
+            <div><span>Partneris</span><strong>Owexx</strong></div>
+            <div><span>Etapas</span><strong>Planas</strong></div>
+          </div>
+          <button type="button" class="confirm-btn" id="confirm-btn">Patvirtinti gavimą</button>
+          <div class="done">✓ Ačiū — gavimas užfiksuotas</div>
+          <p class="confirm-fine">Nuoroda vienkartinė · galioja 30 d.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const tabs = document.querySelectorAll(".tabs button");
+    const panels = {
+      modal: document.getElementById("panel-modal"),
+      plan: document.getElementById("panel-plan"),
+      confirm: document.getElementById("panel-confirm"),
+    };
+
+    function selectTab(id) {
+      tabs.forEach((btn) => {
+        btn.setAttribute("aria-selected", String(btn.dataset.tab === id));
+      });
+      Object.entries(panels).forEach(([key, el]) => {
+        el.classList.toggle("is-active", key === id);
+      });
+      if (id === "confirm") {
+        document.getElementById("confirm-card").classList.remove("is-done");
+      }
+    }
+
+    tabs.forEach((btn) => {
+      btn.addEventListener("click", () => selectTab(btn.dataset.tab));
+    });
+
+    document.querySelectorAll("[data-goto]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.preventDefault();
+        selectTab(el.getAttribute("data-goto"));
+      });
+    });
+
+    document.getElementById("confirm-btn").addEventListener("click", () => {
+      document.getElementById("confirm-card").classList.add("is-done");
+      const owexx = document.querySelector('#partner-chips .chip[data-partner="Owexx"]');
+      if (owexx && owexx.classList.contains("sent")) {
+        owexx.classList.remove("sent");
+        owexx.classList.add("confirmed");
+      }
+    });
+
+    document.getElementById("send-btn").addEventListener("click", () => {
+      document
+        .querySelectorAll("#partner-chips .chip:not(.piksel):not(.bendras)")
+        .forEach((chip) => {
+          chip.classList.remove("confirmed");
+          chip.classList.add("sent");
+        });
+    });
+
+    document
+      .querySelectorAll("#partner-chips .chip:not(.piksel):not(.bendras)")
+      .forEach((chip) => {
+        chip.addEventListener("click", () => {
+          if (chip.classList.contains("sent")) {
+            chip.classList.remove("sent");
+            chip.classList.add("confirmed");
+          } else if (chip.classList.contains("confirmed")) {
+            chip.classList.remove("confirmed");
+            chip.classList.add("sent");
+          }
+        });
+      });
+  </script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+# Order modal + XLS/PDF export — pilna sistemos kopija
+# Sugeneruota: 2026-07-19T18:23:04Z
+# Pradėk nuo: docs/agent-order-modal-xlsx.md
+
+AGENTS.md
+MANIFEST.txt
+README.md
+cursor-rules/order-modal-and-xlsx-export.mdc
+docs/agent-order-modal-xlsx.md
+public/Piksel-Logotipas-juodas-RGB.jpg
+scripts/verify-export-xlsx.ts
+src/app/page.tsx
+src/app/piksel/agency/page.tsx
+src/components/EditOrderModal.tsx
+src/components/OrderBillingPeriodsReadOnly.tsx
+src/components/OrderBillingPeriodsSection.tsx
+src/components/OrderSpecPriceSection.tsx
+src/components/OrdersTable.tsx
+src/components/PartnerRevenueAnalysis.tsx
+src/components/ScreenRevenueAnalysis.tsx
+src/components/agency/AgencyOrdersTable.tsx
+src/lib/agency-orders.ts
+src/lib/campaign-calculator.ts
+src/lib/campaign-intensity.ts
+src/lib/date-utils.ts
+src/lib/export-excel.ts
+src/lib/export-reklamos-planas-pdf.ts
+src/lib/export-reklamos-planas.ts
+src/lib/invoice-month-status.ts
+src/lib/invoice-utils.ts
+src/lib/order-billing-periods.ts
+src/lib/order-price.ts
+src/lib/orders-filters.ts
+src/lib/reklamos-planas-data.ts
+src/lib/reklamos-planas-downloads.ts
+src/lib/reklamos-planas-grid.ts
+src/lib/reklamos-planas-post-campaign.test.ts
+src/lib/reklamos-planas-post-campaign.ts
+src/lib/xlsx-embed-logo.ts
+src/types/index.ts
