@@ -15,6 +15,7 @@ import { type AgencyListFilters, type AgencyPeriodTab, type AgencyViewMode } fro
 import { agencyLogout, AgencyNoLinkError, fetchAgencyInvoices, fetchAgencyMe } from '@/lib/agency-portal-api';
 import { getClientAgencyPaths } from '@/lib/agency-portal-paths';
 import { getPhotoProofUrl } from '@/lib/photo-proof';
+import { usePlaySandboxEnabled } from '@/hooks/usePlaySandboxEnabled';
 import { Order } from '@/types';
 
 type AgencyPortalTab = AgencyViewMode | 'invoices' | 'photo';
@@ -32,6 +33,7 @@ const agencyViewTabs: {
 
 function AgencyPortalContent() {
   const router = useRouter();
+  const playSandbox = usePlaySandboxEnabled();
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [agency, setAgency] = useState<string | null>(null);
   const [agencySlug, setAgencySlug] = useState<string | null>(null);
@@ -122,7 +124,7 @@ function AgencyPortalContent() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
+    <div className={`min-h-screen bg-gray-50 dark:bg-gray-900 ${playSandbox ? 'play-vertical-grid' : ''}`}>
       <header className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
         <div className="container mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center">
