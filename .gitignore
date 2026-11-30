@@ -17,6 +17,9 @@
 /.next/
 /out/
 
+# local play campaign store
+/.data/
+
 # production
 /build
 
@@ -42,3 +45,17 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local lock-banner mockups
+/public/skaiciuokle/lock-variants/
+/tmp-lock-mockups/
+
+# Superdesign temporary templates
+.superdesign/tmp/
+
+# deploy kopijos, laikini ir vietiniai failai
+/.hub-alert-deploy/
+/supabase/.temp/
+*.bak-*
+/*.xlsx
+/.superdesign/
