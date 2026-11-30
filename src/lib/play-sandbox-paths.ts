@@ -10,6 +10,7 @@ const PLAY_SANDBOX_EXACT_PATHS = new Set([
   '/monitoring',
   '/devices',
   '/media',
+  '/katalogas',
   /** Tik root — `/calculator/[orderId]` lieka Hub produkcijoje. */
   '/calculator',
 ]);
@@ -29,7 +30,11 @@ export function isHubProductionHost(host: string): boolean {
 /** Sandbox UI maršrutai (devices, media, test orderiai, monitoring). */
 export function isPlaySandboxRoute(pathname: string): boolean {
   if (PLAY_SANDBOX_EXACT_PATHS.has(pathname)) return true;
-  return pathname.startsWith('/devices/') || pathname.startsWith('/media/');
+  return (
+    pathname.startsWith('/devices/') ||
+    pathname.startsWith('/media/') ||
+    pathname.startsWith('/inbox/')
+  );
 }
 
 /** Kur rodyti / leisti sandbox (play + local dev). */

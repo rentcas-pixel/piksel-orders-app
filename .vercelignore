@@ -1,0 +1,10 @@
+.next
+node_modules
+.git
+*.xlsx
+.env*.local
+.env.local.save
+supabase/.temp
+docs
+.cursor
+AGENTS.md

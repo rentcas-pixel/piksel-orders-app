@@ -1,0 +1,16 @@
+{
+  "framework": "nextjs",
+  "regions": [
+    "arn1"
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/play-inbox",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/barter-sync",
+      "schedule": "15 22 * * *"
+    }
+  ]
+}

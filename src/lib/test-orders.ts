@@ -1,11 +1,40 @@
 import type { Order } from '@/types';
+import { nextSequentialInvoiceId } from '@/lib/short-order-number';
+import {
+  deleteCloudOrder,
+  fetchCloudOrders,
+  pushCloudOrder as pushCloudOrderRequest,
+} from '@/lib/play-cloud-client';
 import {
   mergeOrderWithPlayCampaign,
   type PlayPublicCampaignRecord,
 } from '@/lib/play-public-campaigns';
 
 const STORAGE_KEY = 'pikselHubTestOrders';
+const DELETED_ORDERS_KEY = 'pikselHubDeletedOrders';
 const TEST_ORDERS_CHANNEL = 'piksel-test-orders';
+
+function deletedOrderIds(): Set<string> {
+  if (!canUseStorage()) return new Set();
+  try {
+    const raw = JSON.parse(localStorage.getItem(DELETED_ORDERS_KEY) || '[]') as unknown;
+    return new Set(Array.isArray(raw) ? raw.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function rememberDeletedOrderIds(ids: string[]): void {
+  if (!canUseStorage() || ids.length === 0) return;
+  const next = new Set([...deletedOrderIds(), ...ids.map(String)]);
+  localStorage.setItem(DELETED_ORDERS_KEY, JSON.stringify([...next]));
+}
+
+function pushCloudOrder(order: { id?: string }): void {
+  const id = String(order.id || '');
+  if (!id || deletedOrderIds().has(id)) return;
+  pushCloudOrderRequest(order);
+}
 
 export function notifyTestOrdersChanged(orderId?: string): void {
   if (typeof window === 'undefined') return;
@@ -76,6 +105,8 @@ export type TestOrderPlanSnapshot = {
   viewsPerHour?: number;
   days?: number;
   viaduct?: boolean;
+  /** Skaičiuoklės planas: ekranai arba viadukai. */
+  mode?: 'screens' | 'viaducts';
   viaductFrequency?: number;
   screenNames?: string[];
   screenRows?: Array<{
@@ -242,8 +273,9 @@ export function listTestOrders(): TestOrder[] {
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') as TestOrder[];
     if (!Array.isArray(raw)) return [];
+    const deleted = deletedOrderIds();
     return raw
-      .filter((order) => isTestOrder(order))
+      .filter((order) => isTestOrder(order) && !isDemoTestOrderId(order.id) && !deleted.has(String(order.id)))
       .map((order) => normalizeTestOrder(order));
   } catch {
     return [];
@@ -271,6 +303,7 @@ export function upsertTestOrder(
   const others = listTestOrders().filter((item) => String(item.id) !== String(next.id));
   localStorage.setItem(STORAGE_KEY, JSON.stringify([next, ...others]));
   notifyTestOrdersChanged(next.id);
+  pushCloudOrder(next);
   return next;
 }
 
@@ -293,6 +326,7 @@ export function mergeMissingTestOrders(orders: TestOrder[]): number {
   if (incoming.length === 0) return 0;
   localStorage.setItem(STORAGE_KEY, JSON.stringify([...incoming, ...existing]));
   notifyTestOrdersChanged();
+  for (const order of incoming) pushCloudOrder(order);
   return incoming.length;
 }
 
@@ -300,11 +334,85 @@ export function deleteTestOrder(id: string): void {
   const next = listTestOrders().filter((item) => String(item.id) !== String(id));
   localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   notifyTestOrdersChanged(id);
+  deleteCloudOrder(id);
+}
+
+function orderStamp(order: { updated?: string }): number {
+  const stamp = Date.parse(String(order.updated || ''));
+  return Number.isNaN(stamp) ? 0 : stamp;
+}
+
+function isDemoTestOrderId(id: string | null | undefined): boolean {
+  return String(id || '').startsWith('test-demo-');
+}
+
+/** Debesis laimi, jei naujesnis. Vietinis, kurio debesyje nėra, grąžinamas išsiuntimui. Ištrinti negrįžta. */
+export function mergeCloudTestOrders(
+  local: TestOrder[],
+  cloud: TestOrder[],
+  deletedIds: string[] = []
+): { merged: TestOrder[]; push: TestOrder[] } {
+  const deleted = new Set(deletedIds.map(String));
+  const localById = new Map(
+    local
+      .filter((order) => isTestOrder(order) && !isDemoTestOrderId(order.id) && !deleted.has(String(order.id)))
+      .map((order) => [String(order.id), order])
+  );
+  const cloudById = new Map(
+    cloud
+      .filter((order) => isTestOrder(order) && !isDemoTestOrderId(order.id) && !deleted.has(String(order.id)))
+      .map((order) => [String(order.id), order])
+  );
+  const merged: TestOrder[] = [];
+  const push: TestOrder[] = [];
+  for (const id of new Set([...localById.keys(), ...cloudById.keys()])) {
+    const here = localById.get(id);
+    const there = cloudById.get(id);
+    if (here && there) {
+      if (orderStamp(here) > orderStamp(there)) {
+        merged.push(here);
+        push.push(here);
+      } else {
+        merged.push(there);
+      }
+    } else if (here) {
+      merged.push(here);
+      push.push(here);
+    } else if (there) {
+      merged.push(there);
+    }
+  }
+  merged.sort((a, b) => orderStamp(b) - orderStamp(a));
+  return { merged, push };
+}
+
+/** Nuskaityti debesį ir įrašyti į šią naršyklę. Vietinius, kurių debesyje nėra, išsiunčia. */
+export async function syncTestOrdersFromCloud(options?: {
+  /** Polling'ui: jei debesyje niekas nepasikeitė, serveris sąrašo nesiunčia. */
+  onlyIfChanged?: boolean;
+}): Promise<TestOrder[]> {
+  if (!canUseStorage()) return [];
+  const cloudRaw = options?.onlyIfChanged
+    ? await fetchCloudOrders({ onlyIfChanged: true })
+    : await fetchCloudOrders();
+  if (!cloudRaw || cloudRaw === 'unchanged') return listTestOrders();
+  rememberDeletedOrderIds(cloudRaw.deletedIds);
+  const cloud = cloudRaw.orders
+    .filter((order) => order && typeof order === 'object')
+    .map((order) => normalizeTestOrder(order as TestOrder))
+    .filter((order) => isTestOrder(order));
+  const { merged, push } = mergeCloudTestOrders(listTestOrders(), cloud, cloudRaw.deletedIds);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+  notifyTestOrdersChanged();
+  for (const order of push) pushCloudOrder(order);
+  return merged;
 }
 
 export function createTestOrderDraft(input: {
   client: string;
   agency: string;
+  barter?: boolean;
+  viaduct?: boolean;
 }): TestOrder {
   const id = `test-${Date.now()}`;
   const today = new Date();
@@ -312,18 +420,24 @@ export function createTestOrderDraft(input: {
   const toDate = new Date(today);
   toDate.setDate(toDate.getDate() + 6);
   const to = toDate.toISOString().slice(0, 10);
-  // Medi checkerboard — same rule as skaičiuoklė applyPreset("medi") phase 0
-  const grid = Array.from({ length: 7 }, (_, day) =>
-    Array.from({ length: 17 }, (_, hourIndex) => (day + hourIndex) % 2 === 0),
-  );
+  const barter = input.barter === true;
+  const viaduct = input.viaduct === true && !barter;
+  // Medi checkerboard — same rule as skaičiuoklė applyPreset("medi") phase 0.
+  // Viadukas prasideda pilnu tinkleliu.
+  const grid = viaduct
+    ? Array.from({ length: 7 }, () => Array.from({ length: 17 }, () => true))
+    : Array.from({ length: 7 }, (_, day) =>
+        Array.from({ length: 17 }, (_, hourIndex) => (day + hourIndex) % 2 === 0),
+      );
+  const intensity = viaduct ? 'Kas 1 minutę' : 'Medi';
 
   return upsertTestOrder({
     id,
     client: input.client.trim(),
     agency: input.agency.trim(),
-    invoice_id: id.replace(/^test-/, ''),
+    invoice_id: nextSequentialInvoiceId(listTestOrders().map((order) => order.invoice_id)),
     approved: false,
-    viaduct: false,
+    viaduct,
     from,
     to,
     media_received: false,
@@ -331,9 +445,9 @@ export function createTestOrderDraft(input: {
     final_price: 0,
     invoice_sent: false,
     updated: new Date().toISOString(),
-    intensity: 'Medi',
+    intensity,
     screens: [],
-    grid,
+    ...(barter ? {} : { grid }),
     clip_duration: 10,
     viaduct_frequency: 1,
     on_sale_screens: [],
@@ -341,13 +455,16 @@ export function createTestOrderDraft(input: {
     hidden_screens: [],
     details: {
       isTest: true,
+      ...(barter ? { barter: true, barterPrice: 0, barterScreens: [] } : {}),
       discount: 80,
       total: 0,
       finalPrice: 0,
       plan: {
         clip_duration: 10,
-        intensity: 'Medi',
-        grid,
+        intensity,
+        mode: viaduct ? 'viaducts' : 'screens',
+        viaduct,
+        ...(barter ? {} : { grid }),
         viaductFrequency: 1,
         total: 0,
       },
@@ -594,6 +711,22 @@ async function fetchPlayCampaignByOrderId(
   return record;
 }
 
+/**
+ * Kampanijos (viešos nuorodos) įrašas gali perrašyti užsakymą tik jei jis naujesnis.
+ * Kitaip senas kampanijos įrašas grąžindavo seną kainą į jau pataisytą užsakymą
+ * (pvz. Elesen – viadukai 181 028 → 70 560 → vėl 181 028).
+ */
+export function campaignIsNewerThanOrder(
+  record: { updatedAt?: string | null },
+  order: { updated?: string | null }
+): boolean {
+  const recordAt = Date.parse(String(record.updatedAt || ''));
+  if (Number.isNaN(recordAt)) return false;
+  const orderAt = Date.parse(String(order.updated || ''));
+  if (Number.isNaN(orderAt)) return true;
+  return recordAt > orderAt;
+}
+
 export async function hydrateTestOrderFromPlayCampaign(
   orderId: string
 ): Promise<TestOrder | null> {
@@ -602,6 +735,7 @@ export async function hydrateTestOrderFromPlayCampaign(
   try {
     const record = await fetchPlayCampaignByOrderId(orderId);
     if (!record) return current;
+    if (!campaignIsNewerThanOrder(record, current)) return current;
     const merged = normalizeTestOrder(
       mergeOrderWithPlayCampaign(current, record) as TestOrder
     );
