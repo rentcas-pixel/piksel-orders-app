@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="lt">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Piksel · Greitas planas — mockup</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css?v=mockup-greitas-planas" />
+    <style>
+      .mockup-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 16px;
+        background: #fff8e6;
+        border-bottom: 1px solid #f0d78a;
+        color: #7a5b00;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .mockup-banner strong { font-weight: 700; }
+      .mockup-banner a { color: #2563eb; font-weight: 600; text-decoration: none; }
+      .mockup-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1.4fr) minmax(320px, 380px);
+        gap: 16px;
+        padding: 16px;
+        max-width: 1200px;
+        margin: 0 auto;
+      }
+      .mock-screens {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: #fff;
+        overflow: hidden;
+        opacity: 0.55;
+        pointer-events: none;
+      }
+      .mock-screens .panel-header {
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      .mock-screens .filters { padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 8px; }
+      .mock-row {
+        display: grid;
+        grid-template-columns: 1.4fr repeat(4, 1fr);
+        gap: 8px;
+        padding: 10px 16px;
+        border-top: 1px solid #eef2f6;
+        font-size: 13px;
+        color: #526074;
+      }
+      .mock-row strong { color: var(--ink); }
+      .mock-check {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        border: 1.5px solid #8eb0ff;
+        background: var(--blue-soft);
+        display: inline-block;
+        vertical-align: middle;
+        margin-right: 8px;
+        position: relative;
+      }
+      .mock-check::after {
+        content: "";
+        position: absolute;
+        left: 4px;
+        top: 1px;
+        width: 5px;
+        height: 9px;
+        border: solid var(--blue);
+        border-width: 0 2px 2px 0;
+        transform: rotate(45deg);
+      }
+
+      /* —— Greitas planas (mock) —— */
+      .quick-plan {
+        border: 1px solid #d7e3ff;
+        border-radius: 12px;
+        background: linear-gradient(180deg, #f7faff 0%, #ffffff 48%);
+        padding: 14px;
+        margin-bottom: 16px;
+      }
+      .quick-plan-header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .quick-plan-header h3 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--ink);
+      }
+      .quick-plan-header span {
+        font-size: 11px;
+        font-weight: 600;
+        color: #7b8798;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+      }
+      .qp-row {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-bottom: 12px;
+      }
+      .qp-row > span {
+        font-size: 12px;
+        font-weight: 600;
+        color: #4e5b70;
+      }
+      .qp-segments {
+        display: flex;
+        gap: 6px;
+      }
+      .qp-segments button {
+        flex: 1;
+        min-height: 36px;
+        border: 1px solid #dfe4eb;
+        border-radius: 999px;
+        padding: 6px 10px;
+        color: #344054;
+        background: #f8fafc;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .qp-segments button.active {
+        border-color: #8eb0ff;
+        color: var(--blue);
+        background: var(--blue-soft);
+        box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.08);
+      }
+      .qp-month {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 8px;
+      }
+      .qp-month select {
+        width: 100%;
+        height: 40px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 0 10px;
+        background: #fff;
+        color: var(--ink);
+        font-size: 14px;
+        font-weight: 500;
+      }
+      .qp-year {
+        min-width: 84px;
+        height: 40px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 0 10px;
+        background: #fff;
+        color: var(--ink);
+        font-size: 14px;
+        font-weight: 600;
+        text-align: center;
+      }
+      .qp-cities {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .qp-city {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border: 1px solid #dfe4eb;
+        border-radius: 999px;
+        padding: 7px 12px;
+        background: #f8fafc;
+        font-size: 13px;
+        font-weight: 600;
+        color: #344054;
+        cursor: default;
+        user-select: none;
+      }
+      .qp-city.on {
+        border-color: #8eb0ff;
+        color: var(--blue);
+        background: var(--blue-soft);
+      }
+      .qp-city input {
+        width: 14px;
+        height: 14px;
+        accent-color: var(--blue);
+        pointer-events: none;
+      }
+      .qp-summary {
+        margin: 2px 0 12px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: #f4f7fb;
+        border: 1px dashed #d5dde8;
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: #526074;
+      }
+      .qp-summary strong { color: var(--ink); }
+      .qp-apply {
+        width: 100%;
+        min-height: 42px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--blue);
+        color: #fff;
+        font-size: 14px;
+        font-weight: 700;
+        box-shadow: 0 8px 18px rgba(37, 99, 235, 0.22);
+        cursor: default;
+      }
+      .setup-panel.mock {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: #fff;
+        box-shadow: var(--shadow);
+        overflow: hidden;
+      }
+      .setup-panel.mock .panel-header {
+        padding: 16px 16px 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      .setup-panel.mock .setup-content { padding: 16px; }
+      .dimmed { opacity: 0.55; pointer-events: none; }
+      @media (max-width: 860px) {
+        .mockup-layout { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="mockup-banner">
+      <div><strong>Mockup</strong> — „Greitas planas“ UI be funkcionalumo</div>
+      <a href="./index.html#calculator">← Atgal į skaičiuoklę</a>
+    </div>
+
+    <div class="mockup-layout">
+      <!-- Left: faded screens context -->
+      <article class="mock-screens">
+        <div class="panel-header">
+          <div class="screen-mode-tabs" role="tablist">
+            <button type="button" class="screen-mode-tab active" role="tab">Ekranai</button>
+            <button type="button" class="screen-mode-tab" role="tab">Viadukai</button>
+          </div>
+        </div>
+        <div class="filters">
+          <button type="button" class="select-all">Pasirinkti visus</button>
+          <div class="city-filters">
+            <button class="active" type="button">Vilnius · 24</button>
+            <button type="button">Kaunas · 15</button>
+            <button type="button">Klaipėda · 4</button>
+          </div>
+        </div>
+        <div class="mock-row"><strong><span class="mock-check"></span>Panorama</strong><span>Vilnius</span><span>—</span><span>—</span><span>€…</span></div>
+        <div class="mock-row"><strong><span class="mock-check"></span>Compensa</strong><span>Vilnius</span><span>—</span><span>—</span><span>€…</span></div>
+        <div class="mock-row"><strong><span class="mock-check"></span>Urmas</strong><span>Kaunas</span><span>—</span><span>—</span><span>€…</span></div>
+        <div class="mock-row"><strong><span class="mock-check"></span>Mega</strong><span>Kaunas</span><span>—</span><span>—</span><span>€…</span></div>
+        <div class="mock-row" style="opacity:.5"><strong>Centras</strong><span>Klaipėda</span><span>—</span><span>—</span><span>€…</span></div>
+      </article>
+
+      <!-- Right: setup panel with Greitas planas -->
+      <aside class="setup-panel mock">
+        <div class="panel-header compact">
+          <div>
+            <h2>Išdėstymo informacija</h2>
+            <p>Mockup · greitas planas</p>
+          </div>
+        </div>
+
+        <div class="setup-content">
+          <div class="quick-plan" aria-label="Greitas planas mockup">
+            <div class="quick-plan-header">
+              <h3>Greitas planas</h3>
+              <span>v1 mock</span>
+            </div>
+
+            <div class="qp-row">
+              <span>Trukmė</span>
+              <div class="qp-segments">
+                <button type="button">1 sav.</button>
+                <button type="button" class="active">2 sav.</button>
+              </div>
+            </div>
+
+            <div class="qp-row">
+              <span>Mėnuo</span>
+              <div class="qp-month">
+                <select disabled aria-disabled="true">
+                  <option>Rugsėjis</option>
+                </select>
+                <input class="qp-year" value="2026" disabled />
+              </div>
+            </div>
+
+            <div class="qp-row">
+              <span>Savaitės</span>
+              <div class="qp-segments">
+                <button type="button" class="active">1–2</button>
+                <button type="button">3–4</button>
+                <button type="button">Visas</button>
+              </div>
+            </div>
+
+            <div class="qp-row">
+              <span>Miestai</span>
+              <div class="qp-cities">
+                <label class="qp-city on"><input type="checkbox" checked disabled /> Vilnius</label>
+                <label class="qp-city on"><input type="checkbox" checked disabled /> Kaunas</label>
+                <label class="qp-city"><input type="checkbox" disabled /> Klaipėda</label>
+                <label class="qp-city"><input type="checkbox" disabled /> Šiauliai</label>
+                <label class="qp-city"><input type="checkbox" disabled /> Panevėžys</label>
+              </div>
+            </div>
+
+            <div class="qp-summary">
+              → <strong>2026-09-01 – 2026-09-14</strong>
+              · Vilnius + Kaunas
+              · ~39 ekranai
+            </div>
+
+            <button type="button" class="qp-apply" disabled title="Mockup — be funkcionalumo">
+              Sudėlioti planą
+            </button>
+          </div>
+
+          <div class="field dimmed">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span>Laikotarpis</span>
+            </div>
+            <span class="date-range-inputs" style="display:flex;align-items:center;gap:8px;">
+              <input value="2026-09-01" disabled style="flex:1;height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;" />
+              <span aria-hidden="true">→</span>
+              <input value="2026-09-14" disabled style="flex:1;height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;" />
+            </span>
+          </div>
+
+          <div class="field dimmed">
+            <div class="presets">
+              <button type="button">Max</button>
+              <button type="button" class="active">Medi</button>
+              <button type="button">Min</button>
+              <button type="button">Pikas</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </body>
+</html>

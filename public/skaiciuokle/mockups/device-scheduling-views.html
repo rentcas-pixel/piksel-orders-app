@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mockup — Device Scheduling (Hub stilius)</title>
+  <style>
+    :root {
+      --ink: #111827;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --line-soft: #f3f4f6;
+      --bg: #f9fafb;
+      --card: #ffffff;
+      --blue: #2563eb;
+      --amber: rgba(252, 211, 77, 0.55);
+      --amber-solid: #fcd34d;
+      --approved: rgba(75, 85, 99, 0.45);
+      --approved-today: rgba(75, 85, 99, 0.75);
+      --forced: #3b82f6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      min-height: 100vh;
+    }
+
+    /* Hub header */
+    .topbar {
+      background: #fff;
+      border-bottom: 1px solid var(--line);
+      padding: 0 1.5rem;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .logo { font-weight: 700; font-size: 1.25rem; letter-spacing: -0.02em; }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.875rem;
+      color: #374151;
+    }
+    .icon-btn {
+      width: 36px; height: 36px;
+      border: 0; border-radius: 8px;
+      background: transparent;
+      color: #4b5563;
+      cursor: pointer;
+    }
+    .icon-btn:hover { background: #f3f4f6; }
+
+    .page { max-width: 80rem; margin: 0 auto; padding: 1rem 1.5rem 3rem; }
+
+    .crumbs {
+      font-size: 0.75rem;
+      color: #9ca3af;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 0.75rem;
+    }
+    .crumbs a { color: #6b7280; text-decoration: none; }
+    .crumbs a:hover { color: var(--blue); }
+    .crumbs span { margin: 0 0.35rem; color: #d1d5db; }
+
+    .tabs {
+      display: flex;
+      gap: 0.25rem;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 1rem;
+      overflow-x: auto;
+    }
+    .tabs button {
+      border: 0;
+      background: transparent;
+      padding: 0.75rem 1rem;
+      font: 500 0.875rem/1.25 Inter, system-ui, sans-serif;
+      color: #6b7280;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      white-space: nowrap;
+    }
+    .tabs button.active {
+      color: #111827;
+      border-bottom-color: #111827;
+      font-weight: 600;
+    }
+
+    .row-tools {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      align-items: center;
+      justify-content: flex-start;
+      margin-bottom: 0.75rem;
+    }
+    .seg {
+      display: inline-flex;
+      background: #f3f4f6;
+      border-radius: 0.5rem;
+      padding: 2px;
+    }
+    .seg button {
+      border: 0;
+      background: transparent;
+      padding: 0.4rem 0.85rem;
+      border-radius: 0.4rem;
+      font: 500 0.8125rem/1 Inter, system-ui, sans-serif;
+      color: #4b5563;
+      cursor: pointer;
+    }
+    .seg button.active {
+      background: #111827;
+      color: #fff;
+    }
+    .search {
+      height: 36px;
+      min-width: 220px;
+      border: 1px solid var(--line);
+      border-radius: 0.5rem;
+      padding: 0 0.75rem;
+      font: inherit;
+      font-size: 0.875rem;
+      background: #fff;
+    }
+    .device-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.8125rem;
+      color: #374151;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 0.5rem;
+      padding: 0.4rem 0.75rem;
+    }
+    .dot {
+      width: 8px; height: 8px;
+      border-radius: 999px;
+      background: #10b981;
+    }
+
+    /* Calendar card — mirror OrdersGanttCalendar */
+    .cal {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 0.5rem;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+      overflow: hidden;
+    }
+    .cal-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .cal-nav {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .nav-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 2.25rem;
+      height: 2.25rem;
+      padding: 0;
+      border: 0;
+      border-radius: 0.5rem;
+      background: transparent;
+      color: #4b5563;
+      font-size: 1.25rem;
+      font-weight: 400;
+      line-height: 1;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .nav-btn:hover { background: #f3f4f6; }
+    .month-title {
+      min-width: 10rem;
+      text-align: center;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.25rem;
+      color: #111827;
+      text-transform: capitalize;
+      margin: 0;
+    }
+    #dayTitle {
+      min-width: 14rem;
+    }
+    .link-today {
+      margin: 0;
+      margin-left: 0.25rem;
+      border: 0;
+      background: transparent;
+      color: #2563eb;
+      font-family: inherit;
+      font-size: 0.875rem;
+      font-weight: 400;
+      line-height: 1.25rem;
+      cursor: pointer;
+      padding: 0.25rem 0.35rem;
+      border-radius: 0.5rem;
+    }
+    .link-today:hover { color: #1e40af; }
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      font-size: 0.75rem;
+      color: #6b7280;
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 0.4rem; }
+    .swatch {
+      width: 0.75rem; height: 0.75rem;
+      border-radius: 0.2rem;
+    }
+    .swatch.approved { background: rgba(75, 85, 99, 0.75); }
+    .swatch.pending { background: rgba(252, 211, 77, 0.55); }
+    .swatch.forced { background: var(--forced); }
+    .swatch.off {
+      background: #fff;
+      border: 1px dashed #9ca3af;
+    }
+
+    .grid-scroll { overflow-x: auto; }
+    .grid-inner { min-width: 48rem; }
+
+    .g-head, .g-row, .g-foot {
+      display: grid;
+      border-bottom: 1px solid #f3f4f6;
+    }
+    .g-head {
+      background: #f9fafb;
+      border-bottom: 1px solid var(--line);
+      position: sticky;
+      top: 0;
+      z-index: 5;
+    }
+    .g-head .col-label,
+    .g-row .col-label,
+    .g-foot .col-label {
+      position: sticky;
+      left: 0;
+      z-index: 6;
+      padding: 0.5rem 0.75rem;
+      border-right: 1px solid var(--line);
+      background: inherit;
+      min-width: 0;
+    }
+    .g-head .col-label {
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: #6b7280;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      background: #f9fafb;
+    }
+    .g-row .col-label { background: #fff; }
+    .g-row:hover { background: #f9fafb; }
+    .g-row:hover .col-label { background: #f9fafb; }
+    .camp-title {
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: #111827;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .camp-sub {
+      font-size: 0.75rem;
+      color: #6b7280;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .day-h {
+      padding: 0.25rem 0;
+      text-align: center;
+      font-size: 10px;
+      line-height: 1.2;
+      border-right: 1px solid #f3f4f6;
+      color: #4b5563;
+    }
+    .day-h.weekend { color: #9ca3af; }
+    .day-h.today-col { background: rgba(243, 244, 246, 0.8); }
+    .week-lab {
+      font-size: 9px;
+      font-weight: 600;
+      color: #6b7280;
+      margin-bottom: 2px;
+      min-height: 11px;
+    }
+    .week-lab.ghost { color: transparent; user-select: none; }
+    .day-num-circle {
+      margin: 0 auto;
+      width: 1.5rem; height: 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 999px;
+      background: #2563eb;
+      color: #fff;
+      font-size: 0.75rem;
+      font-weight: 700;
+      box-shadow: 0 1px 2px rgba(37, 99, 235, 0.3);
+    }
+    .day-cell {
+      min-height: 2.75rem;
+      border-right: 1px solid #f9fafb;
+      padding: 0;
+      cursor: pointer;
+    }
+    .day-cell:hover { outline: 2px solid rgba(37, 99, 235, 0.22); outline-offset: -2px; z-index: 1; }
+    .day-cell.weekend { background: rgba(249, 250, 251, 0.35); }
+    .day-cell.today { background: rgba(243, 244, 246, 0.8); }
+    .day-fill {
+      height: 100%;
+      min-height: 2.75rem;
+      width: 100%;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+      background: transparent;
+      display: block;
+    }
+    .day-fill.on { background: var(--amber); }
+    .day-fill.forced { background: var(--forced); }
+    .day-fill.off-override {
+      background: repeating-linear-gradient(
+        -45deg,
+        #ffffff,
+        #ffffff 5px,
+        #f3f4f6 5px,
+        #f3f4f6 10px
+      );
+      box-shadow: inset 0 0 0 1px #e5e7eb;
+    }
+    .day-h { cursor: pointer; }
+    .day-h:hover { background: #eff6ff; }
+
+    .cal-footer {
+      padding: 0.5rem 1rem;
+      font-size: 0.75rem;
+      color: #6b7280;
+      border-top: 1px solid var(--line);
+    }
+
+    /* Day view — same Gantt cell language as month */
+    .hour-h {
+      padding: 0.5rem 0;
+      text-align: center;
+      font-size: 0.75rem;
+      line-height: 1.2;
+      font-weight: 600;
+      color: #111827;
+      border-right: 1px solid #f3f4f6;
+      background: #f9fafb;
+      cursor: default;
+    }
+    .hour-h .hour-num {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #111827;
+    }
+    .hour-cell {
+      min-height: 2.75rem;
+      border-right: 1px solid #f9fafb;
+      padding: 0;
+      cursor: pointer;
+    }
+    .hour-cell:hover { outline: 2px solid rgba(37, 99, 235, 0.22); outline-offset: -2px; z-index: 1; }
+    .hour-fill {
+      height: 100%;
+      min-height: 2.75rem;
+      width: 100%;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+      background: transparent;
+      display: block;
+    }
+    .hour-fill.on { background: var(--amber); }
+    .hour-fill.forced { background: var(--forced); }
+    .hour-fill.off-override {
+      background: repeating-linear-gradient(
+        -45deg,
+        #ffffff,
+        #ffffff 5px,
+        #f3f4f6 5px,
+        #f3f4f6 10px
+      );
+      box-shadow: inset 0 0 0 1px #e5e7eb;
+    }
+    .media-col {
+      position: sticky;
+      left: 14rem;
+      z-index: 6;
+      background: #fff;
+      border-right: 1px solid var(--line);
+      padding: 0.5rem 0.75rem;
+      min-width: 0;
+    }
+    .g-head .media-col {
+      background: #f9fafb;
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: #6b7280;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .g-row:hover .media-col { background: #f9fafb; }
+    .media-name {
+      font-size: 0.8125rem;
+      font-weight: 500;
+      color: #111827;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .media-meta {
+      font-size: 0.75rem;
+      color: #6b7280;
+    }
+    .g-foot {
+      background: #f9fafb;
+      border-top: 1px solid var(--line);
+      border-bottom: 0;
+    }
+    .g-foot .col-label,
+    .g-foot .media-col {
+      background: #f9fafb;
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: #6b7280;
+    }
+    .hour-count {
+      text-align: center;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #374151;
+      padding: 0.45rem 0;
+      border-right: 1px solid #f3f4f6;
+      min-height: 2rem;
+      line-height: 1.2;
+    }
+    .hour-count .cnt-sub {
+      display: block;
+      font-size: 10px;
+      font-weight: 500;
+      color: #9ca3af;
+    }
+    .hour-count.zero { color: #d1d5db; font-weight: 500; }
+
+    .g-row.draggable {
+      cursor: grab;
+    }
+    .g-row.dragging {
+      opacity: 0.45;
+    }
+    .g-row.drag-over {
+      box-shadow: inset 0 2px 0 0 #2563eb;
+    }
+    .drag-handle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.1rem;
+      margin-right: 0.35rem;
+      color: #9ca3af;
+      font-size: 0.7rem;
+      letter-spacing: -0.12em;
+      cursor: grab;
+      user-select: none;
+      flex-shrink: 0;
+      line-height: 1;
+    }
+    .g-row:hover .drag-handle { color: #6b7280; }
+    .col-label-inner {
+      display: flex;
+      align-items: flex-start;
+      min-width: 0;
+    }
+    .col-label-text { min-width: 0; flex: 1; }
+
+    .hidden { display: none !important; }
+    .toast {
+      position: fixed;
+      right: 1.25rem;
+      bottom: 1.25rem;
+      background: #111827;
+      color: #fff;
+      padding: 0.6rem 0.9rem;
+      border-radius: 0.5rem;
+      font-size: 0.75rem;
+      opacity: 0;
+      transition: opacity .2s;
+      pointer-events: none;
+      max-width: 20rem;
+      z-index: 50;
+    }
+    .toast.show { opacity: 1; }
+    .note {
+      margin-top: 1rem;
+      font-size: 0.8125rem;
+      color: #6b7280;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">Piksel</div>
+    <div class="topbar-right">
+      <button type="button" class="icon-btn" aria-label="Kalendorius">▦</button>
+      <button type="button" class="icon-btn" aria-label="Tema">◐</button>
+      <span>renatas@piksel.lt</span>
+      <button type="button" class="icon-btn" aria-label="Atsijungti">⎋</button>
+    </div>
+  </header>
+
+  <div class="page">
+    <div class="crumbs">
+      <a href="#">Sritys</a><span>/</span>
+      <a href="#">Devices</a><span>/</span>
+      Scheduling
+    </div>
+
+    <div class="tabs">
+      <button type="button">Užsakymai</button>
+      <button type="button" class="active">Devices</button>
+      <button type="button">Ekranų pajamos</button>
+      <button type="button">Partneriai</button>
+      <button type="button">Agentūros</button>
+    </div>
+
+    <div class="row-tools">
+      <input class="search" type="search" placeholder="Ieškoti kampanijos…" />
+      <div class="seg" id="viewSeg">
+        <button type="button" class="active" data-view="month">Mėnuo</button>
+        <button type="button" data-view="day">Diena</button>
+      </div>
+      <div class="device-pill"><span class="dot"></span> Panorama Vilnius · PIK-20F3CE</div>
+    </div>
+
+    <!-- MONTH -->
+    <section class="cal" id="monthView">
+      <div class="cal-toolbar">
+        <div class="cal-nav">
+          <button type="button" class="nav-btn" id="prevMonth" aria-label="Ankstesnis">‹</button>
+          <h2 class="month-title" id="monthTitle">Liepa</h2>
+          <button type="button" class="nav-btn" id="nextMonth" aria-label="Kitas">›</button>
+          <button type="button" class="link-today" id="todayMonth">Šiandien</button>
+        </div>
+        <div class="legend">
+          <span><i class="swatch pending"></i> Pagal planą</span>
+          <span><i class="swatch forced"></i> forceOn</span>
+          <span><i class="swatch off"></i> forceOff</span>
+        </div>
+      </div>
+      <div class="grid-scroll">
+        <div class="grid-inner" id="monthGrid"></div>
+      </div>
+      <div class="cal-footer" id="monthFooter">Spausk dienos langelį — įjungti / išjungti visą dieną · antraštę — valandos</div>
+    </section>
+
+    <!-- DAY -->
+    <section class="cal hidden" id="dayView">
+      <div class="cal-toolbar">
+        <div class="cal-nav">
+          <button type="button" class="nav-btn" id="prevDay" aria-label="Ankstesnė diena">‹</button>
+          <h2 class="month-title" id="dayTitle">Liepos 22</h2>
+          <button type="button" class="nav-btn" id="nextDay" aria-label="Kita diena">›</button>
+          <button type="button" class="link-today" id="todayDay">Šiandien</button>
+        </div>
+        <div class="legend">
+          <span><i class="swatch pending"></i> Pagal planą</span>
+          <span><i class="swatch forced"></i> forceOn</span>
+          <span><i class="swatch off"></i> forceOff</span>
+        </div>
+      </div>
+      <div class="grid-scroll">
+        <div class="grid-inner" id="dayGrid"></div>
+      </div>
+      <div class="cal-footer" id="dayFooter">Spausk valandos langelį — įjungti / išjungti šiame device</div>
+    </section>
+
+    <p class="note">
+      Mock Hub stiliumi. Mėnuo = dienos on/off; diena = valandos on/off + drag & drop tvarka (playlist).
+      Override’ai localStorage. Failas: <code>public/skaiciuokle/mockups/device-scheduling-views.html</code>
+    </p>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const HOURS = Array.from({ length: 17 }, (_, i) => 6 + i); // 6–22 (iki 22:59:59)
+    const WEEKDAYS = ["Pr", "An", "Tr", "Kt", "Pn", "Št", "Sk"];
+    const YEAR = 2026;
+    const MONTH = 7; // July
+    const TODAY = "2026-07-22";
+    const daysInMonth = 31;
+    const days = Array.from({ length: daysInMonth }, (_, i) => new Date(YEAR, MONTH - 1, i + 1));
+
+    function isoWeek(d) {
+      const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+      const dayNum = t.getUTCDay() || 7;
+      t.setUTCDate(t.getUTCDate() + 4 - dayNum);
+      const yearStart = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+      return Math.ceil((((t - yearStart) / 86400000) + 1) / 7);
+    }
+
+    function iso(d) {
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    }
+
+    const campaigns = [
+      { id: "c1", client: "Carat / Bloc Yoga", agency: "Carat", from: "2026-07-20", to: "2026-08-25", approved: true, media: [{ id: "m1", name: "bloc_yoga_1152x576.mp4" }], gridAllDay: true },
+      { id: "c2", client: "Mastercard / Summer", agency: "OMD", from: "2026-07-22", to: "2026-08-10", approved: false, media: [{ id: "m2", name: "mastercard_spot.mp4" }], hours: [6, 7, 8, 9, 10, 11, 12, 17, 18, 19, 20] },
+      { id: "c3", client: "MBD / Biolen Promo", agency: "MBD", from: "2026-07-15", to: "2026-08-05", approved: true, media: [{ id: "m3a", name: "biolen_promo.mp4" }, { id: "m3b", name: "biolen_static.jpg" }], hours: [10, 11, 12, 13, 14, 15, 16] },
+      { id: "c4", client: "Mindshare / Unilever", agency: "Mindshare", from: "2026-07-28", to: "2026-08-18", approved: false, media: [{ id: "m4", name: "unilever_lt.mp4" }], hours: [12, 13, 14, 18, 19, 20, 21, 22] },
+      { id: "c5", client: "Motor → Bartens", agency: "Motor", from: "2026-08-01", to: "2026-08-21", approved: true, media: [{ id: "m5", name: "bartens_led.mp4" }], gridAllDay: true },
+      { id: "c6", client: "Adidas EOSS 2026", agency: "—", from: "2026-07-01", to: "2026-07-14", approved: false, media: [{ id: "m6", name: "adidas_eoss.mp4" }], gridAllDay: true },
+    ];
+
+    const OV_KEY = "piksel-hub-style-device-schedule-ov";
+    const ORDER_KEY = "piksel-hub-style-device-play-order";
+    let overrides = {};
+    let playOrder = [];
+    try { overrides = JSON.parse(localStorage.getItem(OV_KEY) || "{}") || {}; } catch { overrides = {}; }
+    try { playOrder = JSON.parse(localStorage.getItem(ORDER_KEY) || "[]") || []; } catch { playOrder = []; }
+
+    function mediaKey(cId, mId) { return `${cId}:${mId}`; }
+
+    function orderedEntries(campaignList) {
+      const entries = campaignList.flatMap((c) =>
+        c.media.map((m) => ({ c, m, key: mediaKey(c.id, m.id) }))
+      );
+      const rank = new Map(playOrder.map((k, i) => [k, i]));
+      const withRank = [];
+      const without = [];
+      entries.forEach((e) => {
+        if (rank.has(e.key)) withRank.push(e);
+        else without.push(e);
+      });
+      withRank.sort((a, b) => rank.get(a.key) - rank.get(b.key));
+      return [...withRank, ...without];
+    }
+
+    function persistPlayOrder(keysInView) {
+      const seen = new Set(keysInView);
+      const rest = playOrder.filter((k) => !seen.has(k));
+      playOrder = [...keysInView, ...rest];
+      localStorage.setItem(ORDER_KEY, JSON.stringify(playOrder));
+    }
+
+    function moveEntry(keys, fromKey, toKey) {
+      const next = keys.slice();
+      const from = next.indexOf(fromKey);
+      const to = next.indexOf(toKey);
+      if (from < 0 || to < 0 || from === to) return keys;
+      next.splice(from, 1);
+      const insertAt = next.indexOf(toKey);
+      // drop above target when dragging downward past it conceptually: insert before target
+      next.splice(insertAt, 0, fromKey);
+      return next;
+    }
+
+    function inRange(c, dateIso) { return c.from <= dateIso && dateIso <= c.to; }
+    function baseHourOn(c, hour) { return c.gridAllDay ? true : (c.hours || []).includes(hour); }
+    function getOv(cId, mId, dateIso, key) {
+      return overrides?.[cId]?.[mId]?.[dateIso]?.[String(key)] || null;
+    }
+    function setOv(cId, mId, dateIso, key, value) {
+      if (!overrides[cId]) overrides[cId] = {};
+      if (!overrides[cId][mId]) overrides[cId][mId] = {};
+      if (!overrides[cId][mId][dateIso]) overrides[cId][mId][dateIso] = {};
+      if (value == null) delete overrides[cId][mId][dateIso][String(key)];
+      else overrides[cId][mId][dateIso][String(key)] = value;
+      localStorage.setItem(OV_KEY, JSON.stringify(overrides));
+    }
+    /** Day-level override: "day" key — whole day on/off for this device+media */
+    function effectiveDay(c, mId, dateIso) {
+      const ov = getOv(c.id, mId, dateIso, "day");
+      const base = inRange(c, dateIso);
+      if (ov === "on") return { on: true, kind: "forced" };
+      if (ov === "off") return { on: false, kind: "off-override" };
+      return { on: base, kind: base ? "on" : "off" };
+    }
+    function effective(c, mId, dateIso, hour) {
+      const dayOv = getOv(c.id, mId, dateIso, "day");
+      const ov = getOv(c.id, mId, dateIso, hour);
+      let base = baseHourOn(c, hour) && inRange(c, dateIso);
+      if (dayOv === "off") base = false;
+      if (dayOv === "on") base = true;
+      if (ov === "on") return { on: true, kind: "forced" };
+      if (ov === "off") return { on: false, kind: "off-override" };
+      if (dayOv === "on" && base) return { on: true, kind: "forced" };
+      if (dayOv === "off") return { on: false, kind: "off-override" };
+      return { on: base, kind: base ? "on" : "off" };
+    }
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.remove("show"), 2000);
+    }
+
+    function colsTemplate(withMedia = false) {
+      return `minmax(11rem, 14rem)${withMedia ? " minmax(10rem, 12rem)" : ""} repeat(${withMedia ? HOURS.length : daysInMonth}, minmax(1.75rem, 1fr))`;
+    }
+
+    function clipsOnHour(dateIso, hour) {
+      let n = 0;
+      campaigns.forEach((c) => {
+        c.media.forEach((m) => {
+          if (effective(c, m.id, dateIso, hour).on) n += 1;
+        });
+      });
+      return n;
+    }
+
+    function avgClipsPerHour(dateIso) {
+      const sum = HOURS.reduce((s, h) => s + clipsOnHour(dateIso, h), 0);
+      return sum / HOURS.length;
+    }
+
+    function formatAvg(n) {
+      if (n <= 0) return "—";
+      const r = Math.round(n * 10) / 10;
+      return Number.isInteger(r) ? String(r) : r.toFixed(1);
+    }
+
+    function renderMonth() {
+      const headDays = days.map((d, i) => {
+        const dateIso = iso(d);
+        const isToday = dateIso === TODAY;
+        const weekend = d.getDay() === 0 || d.getDay() === 6;
+        const week = isoWeek(d);
+        const showWeek = i === 0 || isoWeek(days[i - 1]) !== week;
+        return `<div class="day-h${weekend && !isToday ? " weekend" : ""}${isToday ? " today-col" : ""}" data-open-day="${dateIso}" title="Atidaryti valandas">
+          <div class="week-lab${showWeek ? "" : " ghost"}">W${week}</div>
+          ${isToday ? `<div class="day-num-circle">${d.getDate()}</div>` : `<div>${d.getDate()}</div>`}
+          <div>${WEEKDAYS[(d.getDay() + 6) % 7]}</div>
+        </div>`;
+      }).join("");
+
+      const rows = orderedEntries(campaigns)
+        .map(({ c, m, key }, idx, arr) => {
+          const firstOfCamp = idx === 0 || arr[idx - 1].c.id !== c.id;
+          const cells = days.map((d) => {
+            const dateIso = iso(d);
+            const isToday = dateIso === TODAY;
+            const weekend = d.getDay() === 0 || d.getDay() === 6;
+            const eff = effectiveDay(c, m.id, dateIso);
+            let cellCls = "day-cell";
+            if (isToday) cellCls += " today";
+            if (weekend) cellCls += " weekend";
+            let fill = "day-fill";
+            if (eff.kind === "forced") fill += " forced";
+            else if (eff.kind === "off-override") fill += " off-override";
+            else if (eff.on) fill += " on";
+            return `<div class="${cellCls}">
+              <button type="button" class="${fill}" data-c="${c.id}" data-m="${m.id}" data-d="${dateIso}" title="${dateIso} · ${eff.kind}"></button>
+            </div>`;
+          }).join("");
+          return `<div class="g-row" style="grid-template-columns:${colsTemplate(false)}" data-key="${key}">
+            <div class="col-label">
+              <div class="col-label-inner">
+                <span class="drag-handle" aria-hidden="true">⠿</span>
+                <div class="col-label-text">
+                  <div class="camp-title">${firstOfCamp ? c.client : ""}</div>
+                  <div class="camp-sub">${m.name}</div>
+                </div>
+              </div>
+            </div>
+            ${cells}
+          </div>`;
+        })
+        .join("");
+
+      const footCells = days.map((d) => {
+        const dateIso = iso(d);
+        const avg = avgClipsPerHour(dateIso);
+        const zero = avg <= 0 ? " zero" : "";
+        return `<div class="hour-count${zero}" title="${dateIso} — vid. ${formatAvg(avg)} klipai / val.">${formatAvg(avg)}</div>`;
+      }).join("");
+
+      document.getElementById("monthGrid").innerHTML = `
+        <div class="g-head" style="grid-template-columns:${colsTemplate(false)}">
+          <div class="col-label">Kampanija / media</div>
+          ${headDays}
+        </div>
+        ${rows}
+        <div class="g-foot" style="grid-template-columns:${colsTemplate(false)}">
+          <div class="col-label">Vid. klipų / val.</div>
+          ${footCells}
+        </div>`;
+
+      document.querySelectorAll("#monthGrid [data-open-day]").forEach((el) => {
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openDay(el.getAttribute("data-open-day"));
+        });
+      });
+
+      document.getElementById("monthFooter").textContent =
+        `Apačioje — dienos vidutinis skirtingų klipų skaičius vienoje valandoje (6–22)`;
+
+      document.querySelectorAll("#monthGrid .day-fill").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const c = campaigns.find((x) => x.id === btn.dataset.c);
+          const mId = btn.dataset.m;
+          const dateIso = btn.dataset.d;
+          const base = inRange(c, dateIso);
+          const cur = getOv(c.id, mId, dateIso, "day");
+          let next = null;
+          let msg = "";
+          if (cur == null) {
+            next = base ? "off" : "on";
+            msg = base
+              ? `${dateIso} išjungta (forceOff)`
+              : `${dateIso} įjungta papildomai (forceOn)`;
+          } else {
+            next = null;
+            msg = `${dateIso} grąžinta į planą`;
+          }
+          setOv(c.id, mId, dateIso, "day", next);
+          toast(msg);
+          renderMonth();
+        });
+      });
+    }
+
+    function openDay(dateIso) {
+      document.getElementById("monthView").classList.add("hidden");
+      document.getElementById("dayView").classList.remove("hidden");
+      document.querySelectorAll("#viewSeg button").forEach((b) => {
+        b.classList.toggle("active", b.dataset.view === "day");
+      });
+      const d = new Date(dateIso + "T12:00:00");
+      document.getElementById("dayTitle").textContent =
+        d.toLocaleDateString("lt-LT", { month: "long", day: "numeric" })
+          .replace(/\s*d\.\s*$/i, "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .replace(/^./, (c) => c.toUpperCase());
+      renderDay(dateIso);
+      window.__dayIso = dateIso;
+    }
+
+    function shiftDay(delta) {
+      const base = window.__dayIso || TODAY;
+      const d = new Date(base + "T12:00:00");
+      d.setDate(d.getDate() + delta);
+      openDay(iso(d));
+    }
+
+    function showMonth() {
+      document.getElementById("dayView").classList.add("hidden");
+      document.getElementById("monthView").classList.remove("hidden");
+      document.querySelectorAll("#viewSeg button").forEach((b) => {
+        b.classList.toggle("active", b.dataset.view === "month");
+      });
+      renderMonth();
+    }
+
+    function renderDay(dateIso) {
+      const active = campaigns.filter((c) => inRange(c, dateIso));
+      const entries = orderedEntries(active);
+      const hourHeads = HOURS.map((h) =>
+        `<div class="hour-h"><div class="hour-num">${h}</div></div>`
+      ).join("");
+
+      const rows = entries.map(({ c, m, key }, idx, arr) => {
+        const firstOfCamp = idx === 0 || arr[idx - 1].c.id !== c.id;
+        const cells = HOURS.map((hour) => {
+          const eff = effective(c, m.id, dateIso, hour);
+          let fill = "hour-fill";
+          if (eff.kind === "forced") fill += " forced";
+          else if (eff.kind === "off-override") fill += " off-override";
+          else if (eff.on) fill += " on";
+          return `<div class="hour-cell">
+            <button type="button" class="${fill}" data-c="${c.id}" data-m="${m.id}" data-h="${hour}" title="${hour}:00 · ${eff.kind}"></button>
+          </div>`;
+        }).join("");
+        return `<div class="g-row draggable" data-key="${key}" style="grid-template-columns:${colsTemplate(true)}">
+          <div class="col-label">
+            <div class="col-label-inner">
+              <span class="drag-handle" draggable="true" title="Tempk — playlist tvarka" aria-hidden="true">⠿</span>
+              <div class="col-label-text">
+                <div class="camp-title">${firstOfCamp ? c.client : ""}</div>
+                <div class="camp-sub">${firstOfCamp ? c.agency : ""}</div>
+              </div>
+            </div>
+          </div>
+          <div class="media-col">
+            <div class="media-name" title="${m.name}">${m.name}</div>
+            <div class="media-meta">${c.approved ? "Patvirtinta" : "Nepatvirtinta"}</div>
+          </div>
+          ${cells}
+        </div>`;
+      }).join("");
+
+      const hourCounts = HOURS.map((hour) => {
+        let clips = 0;
+        entries.forEach(({ c, m }) => {
+          if (effective(c, m.id, dateIso, hour).on) clips += 1;
+        });
+        return { hour, clips };
+      });
+
+      const footCells = hourCounts.map(({ hour, clips }) => {
+        const zero = clips === 0 ? " zero" : "";
+        return `<div class="hour-count${zero}" title="${hour}:00 — ${clips} skirtingi klipai">${clips || "—"}</div>`;
+      }).join("");
+
+      document.getElementById("dayGrid").innerHTML = `
+        <div class="g-head" style="grid-template-columns:${colsTemplate(true)}">
+          <div class="col-label">Kampanija</div>
+          <div class="media-col">Media</div>
+          ${hourHeads}
+        </div>
+        ${rows || `<div style="padding:2.5rem;text-align:center;color:#6b7280;font-size:0.875rem">Šią dieną nėra kampanijų.</div>`}
+        ${entries.length ? `<div class="g-foot" style="grid-template-columns:${colsTemplate(true)}">
+          <div class="col-label">Iš viso</div>
+          <div class="media-col">klipai</div>
+          ${footCells}
+        </div>` : ""}`;
+
+      document.getElementById("dayFooter").textContent =
+        `${active.length} kampanijos · tempk eilutes = playlist tvarka · spausk langelį = on/off`;
+
+      document.querySelectorAll("#dayGrid .hour-fill").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const c = campaigns.find((x) => x.id === btn.dataset.c);
+          const hour = Number(btn.dataset.h);
+          const mId = btn.dataset.m;
+          const base = baseHourOn(c, hour);
+          const cur = getOv(c.id, mId, dateIso, hour);
+          let next = null;
+          let msg = "";
+          if (cur == null) {
+            next = base ? "off" : "on";
+            msg = base
+              ? `${hour}:00 išjungta (forceOff)`
+              : `${hour}:00 įjungta papildomai (forceOn)`;
+          } else {
+            next = null;
+            msg = `${hour}:00 grąžinta į planą`;
+          }
+          setOv(c.id, mId, dateIso, hour, next);
+          toast(msg);
+          renderDay(dateIso);
+        });
+      });
+
+      let dragKey = null;
+      document.querySelectorAll("#dayGrid .g-row.draggable").forEach((row) => {
+        const handle = row.querySelector(".drag-handle");
+        handle.addEventListener("dragstart", (e) => {
+          dragKey = row.dataset.key;
+          row.classList.add("dragging");
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", dragKey);
+        });
+        handle.addEventListener("dragend", () => {
+          row.classList.remove("dragging");
+          document.querySelectorAll("#dayGrid .g-row.drag-over").forEach((r) => r.classList.remove("drag-over"));
+          dragKey = null;
+        });
+        row.addEventListener("dragover", (e) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          if (row.dataset.key !== dragKey) row.classList.add("drag-over");
+        });
+        row.addEventListener("dragleave", () => row.classList.remove("drag-over"));
+        row.addEventListener("drop", (e) => {
+          e.preventDefault();
+          row.classList.remove("drag-over");
+          const fromKey = e.dataTransfer.getData("text/plain") || dragKey;
+          const toKey = row.dataset.key;
+          if (!fromKey || !toKey || fromKey === toKey) return;
+          const keys = orderedEntries(active).map((x) => x.key);
+          const next = moveEntry(keys, fromKey, toKey);
+          persistPlayOrder(next);
+          toast("Playlist tvarka atnaujinta");
+          renderDay(dateIso);
+        });
+      });
+    }
+
+    document.getElementById("todayMonth").addEventListener("click", () => openDay(TODAY));
+    document.getElementById("todayDay").addEventListener("click", () => openDay(TODAY));
+    document.getElementById("prevDay").addEventListener("click", () => shiftDay(-1));
+    document.getElementById("nextDay").addEventListener("click", () => shiftDay(1));
+    document.getElementById("prevMonth").addEventListener("click", () => toast("Mock: ankstesnis mėnuo"));
+    document.getElementById("nextMonth").addEventListener("click", () => toast("Mock: kitas mėnuo"));
+    document.getElementById("viewSeg").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-view]");
+      if (!btn) return;
+      if (btn.dataset.view === "month") showMonth();
+      else openDay(window.__dayIso || TODAY);
+    });
+
+    renderMonth();
+  </script>
+</body>
+</html>

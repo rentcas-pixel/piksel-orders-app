@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="lt">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Piksel · Paketo kortelės — mockup</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css?v=mockup-package-cards" />
+    <style>
+      body.calculator-mode { padding-bottom: 0; background: #f9f9fb; }
+      .mockup-banner {
+        position: sticky;
+        top: 0;
+        z-index: 200;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 10px 18px;
+        background: #fff8e6;
+        border-bottom: 1px solid #f0d78a;
+        color: #7a5b00;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .mockup-banner strong { font-weight: 700; }
+      .mockup-banner a { color: #2563eb; font-weight: 600; text-decoration: none; }
+      .mockup-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+      .mockup-controls button {
+        border: 1px solid #e8d59a;
+        border-radius: 999px;
+        padding: 5px 11px;
+        background: #fff;
+        color: #7a5b00;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .mockup-controls button.active {
+        border-color: #2563eb;
+        color: #2563eb;
+        background: #eef4ff;
+      }
+
+      .mock-stage {
+        min-height: calc(100vh - 52px);
+        display: flex;
+        flex-direction: column;
+      }
+      .mock-table {
+        flex: 1;
+        width: min(1536px, calc(100% - 60px));
+        margin: 24px auto 0;
+        opacity: 0.45;
+        pointer-events: none;
+      }
+      .mock-table .panel { min-height: 280px; }
+      .mock-row {
+        display: grid;
+        grid-template-columns: 2fr repeat(4, 1fr);
+        gap: 8px;
+        padding: 12px 18px;
+        border-top: 1px solid #eef2f6;
+        font-size: 13px;
+        color: #526074;
+      }
+      .mock-check {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        border: 1.5px solid #8eb0ff;
+        background: var(--blue-soft);
+        display: inline-block;
+        vertical-align: middle;
+        margin-right: 8px;
+      }
+
+      .package-cards-bar {
+        border-top: 1px solid #dfe4eb;
+        background: #fff;
+        box-shadow: 0 -7px 22px rgba(16, 24, 40, .07);
+      }
+      .package-cards-inner {
+        width: min(1536px, calc(100% - 60px));
+        margin: 0 auto;
+        padding: 12px 0 10px;
+      }
+      .package-cards-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      .package-cards-grid.one { grid-template-columns: minmax(280px, 420px); }
+      .package-card {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 14px 16px 14px;
+        border: 1px solid #d7e3ff;
+        border-radius: 12px;
+        background: #f7faff;
+      }
+      .package-card h3 {
+        margin: 0;
+        color: #111827;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .package-card .pct {
+        color: #2563eb;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .package-card .prices {
+        margin: 2px 0 10px;
+        color: #1f2a3d;
+        font-size: 15px;
+        font-weight: 500;
+      }
+      .package-card .prices strong { font-weight: 700; }
+      .package-card .was { color: #6b7789; font-weight: 500; }
+      .package-card button {
+        align-self: flex-start;
+        border: 0;
+        border-radius: 8px;
+        padding: 8px 12px;
+        background: #2563eb;
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .package-card button:hover { background: #1d4ed8; }
+
+      .summary-bar.mock-summary {
+        position: static;
+        box-shadow: none;
+      }
+      body[data-layout="stack"] .package-cards-grid {
+        grid-template-columns: 1fr;
+      }
+      body[data-layout="stack"] .package-card {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      body[data-layout="stack"] .package-card .prices { margin: 0; }
+      body[data-layout="one"] .kaunas-card { display: none; }
+      body[data-layout="one"] .package-cards-grid { grid-template-columns: minmax(280px, 420px); }
+
+      @media (max-width: 720px) {
+        .package-cards-inner { width: calc(100% - 32px); }
+        .package-cards-grid,
+        body[data-layout="stack"] .package-cards-grid { grid-template-columns: 1fr; }
+        body[data-layout="stack"] .package-card { flex-direction: column; align-items: flex-start; }
+      }
+    </style>
+  </head>
+  <body class="calculator-mode" data-layout="cards">
+    <div class="mockup-banner">
+      <div><strong>Mockup</strong> — paketo pasiūlymas kortelėmis</div>
+      <div class="mockup-controls">
+        <button type="button" class="active" data-layout="cards">Dvi kortelės</button>
+        <button type="button" data-layout="one">Tik Vilnius</button>
+        <button type="button" data-layout="stack">Kaip dabar (eilutės)</button>
+        <a href="./index.html#calculator">← Skaičiuoklė</a>
+      </div>
+    </div>
+
+    <div class="mock-stage">
+      <article class="panel mock-table">
+        <div class="panel-header">
+          <div class="screen-mode-tabs">
+            <button type="button" class="screen-mode-tab active">Ekranai</button>
+            <button type="button" class="screen-mode-tab">Viadukai</button>
+          </div>
+          <div class="package-filters">
+            <button type="button" class="package-btn"><span class="package-btn-label">Vilniaus paketas</span><span class="package-btn-badge">86%</span></button>
+            <button type="button" class="package-btn"><span class="package-btn-label">Kauno paketas</span><span class="package-btn-badge">86%</span></button>
+          </div>
+        </div>
+        <div class="mock-row"><strong><span class="mock-check"></span>Panorama</strong><span>Vilnius</span><span>80%</span><span>161,41 €</span></div>
+        <div class="mock-row"><strong><span class="mock-check"></span>Compensa</strong><span>Vilnius</span><span>80%</span><span>145,58 €</span></div>
+        <div class="mock-row"><strong><span class="mock-check"></span>Urmas</strong><span>Kaunas</span><span>80%</span><span>154,20 €</span></div>
+        <div class="mock-row"><strong><span class="mock-check"></span>Mega</strong><span>Kaunas</span><span>80%</span><span>148,10 €</span></div>
+      </article>
+
+      <div class="package-cards-bar">
+        <div class="package-cards-inner">
+          <div class="package-cards-grid">
+            <article class="package-card">
+              <h3>Vilniaus paketas</h3>
+              <div class="pct">31 % mažesnė vidutinė ekrano kaina</div>
+              <div class="prices"><strong>87,12 €</strong> <span class="was">vietoje 126,62 €</span></div>
+              <button type="button">Pridėti Vilnių</button>
+            </article>
+            <article class="package-card kaunas-card">
+              <h3>Kauno paketas</h3>
+              <div class="pct">33 % mažesnė vidutinė ekrano kaina</div>
+              <div class="prices"><strong>98,13 €</strong> <span class="was">vietoje 147,28 €</span></div>
+              <button type="button">Pridėti Kauną</button>
+            </article>
+          </div>
+        </div>
+        <footer class="summary-bar mock-summary" id="calculatorFooter">
+          <div class="summary-inner">
+            <div class="summary-selection">
+              <span>Pasirinkta:</span>
+              <strong>16 ekranų</strong>
+            </div>
+            <div class="summary-pricing">
+              <span class="discount-item">Apimties nuolaida: <strong>16%</strong></span>
+              <span class="pricing-separator">•</span>
+              <span class="discount-item">Laikotarpio nuolaida: <strong>1%</strong></span>
+              <span class="pricing-separator">•</span>
+              <span>Viso be PVM: <strong>2 067,20 €</strong></span>
+            </div>
+          </div>
+        </footer>
+      </div>
+    </div>
+
+    <script>
+      document.querySelectorAll("[data-layout]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const layout = btn.dataset.layout;
+          document.body.dataset.layout = layout;
+          document.querySelectorAll(".mockup-controls [data-layout]").forEach((el) => {
+            el.classList.toggle("active", el === btn);
+          });
+        });
+      });
+    </script>
+  </body>
+</html>

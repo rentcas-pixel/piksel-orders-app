@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mockup — orderių lentelė</title>
+  <style>
+    :root {
+      --ink: #101828;
+      --muted: #667085;
+      --line: #e4e7ec;
+      --bg: #f4f6f8;
+      --card: #fff;
+      --th: #f9fafb;
+      --green-bg: #dcfce7;
+      --green-fg: #166534;
+      --amber-bg: #fef3c7;
+      --amber-fg: #92400e;
+      --red-bg: #fee2e2;
+      --red-fg: #991b1b;
+      --soft-amber-bg: #fffbeb;
+      --soft-amber-fg: #92400e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      min-height: 100vh;
+    }
+    .page {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 32px 20px 72px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 1.55rem;
+      letter-spacing: -0.02em;
+    }
+    .lede {
+      margin: 0 0 22px;
+      color: var(--muted);
+      max-width: 46rem;
+      line-height: 1.5;
+    }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .tabs button {
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tabs button.active {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #fff;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 280px;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .note {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .note h2 {
+      margin: 0 0 6px;
+      font-size: 0.95rem;
+    }
+    .note p, .note li {
+      color: var(--muted);
+      font-size: 0.85rem;
+      line-height: 1.5;
+    }
+    .note ul { margin: 8px 0 0; padding-left: 1.1rem; }
+    .kicker {
+      display: inline-block;
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #344054;
+      background: #f2f4f7;
+      padding: 3px 8px;
+      border-radius: 6px;
+      margin-bottom: 8px;
+    }
+
+    .sheet {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--line);
+    }
+    .toolbar h3 {
+      margin: 0;
+      font-size: 1.05rem;
+    }
+    .tools {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .search {
+      height: 36px;
+      width: 220px;
+      border: 1px solid #d0d5dd;
+      border-radius: 8px;
+      padding: 0 10px 0 32px;
+      background: #f9fafb url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%232563eb' stroke-width='1.6'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='M11 11l3 3'/%3E%3C/svg%3E") 10px 50% no-repeat;
+      font-size: 0.82rem;
+      color: #98a2b3;
+    }
+    .excel {
+      height: 36px;
+      border: 1px solid #d0d5dd;
+      background: #fff;
+      border-radius: 8px;
+      padding: 0 10px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #344054;
+    }
+    .count { font-size: 0.82rem; color: var(--muted); }
+
+    .scroll { max-height: 460px; overflow: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 720px;
+    }
+    caption {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+    }
+    th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background: var(--th);
+      text-align: left;
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #667085;
+      padding: 12px 16px;
+      white-space: nowrap;
+      border-bottom: 1px solid var(--line);
+    }
+    th.num, td.num { text-align: right; }
+    th.ctr, td.ctr { text-align: center; }
+    td {
+      padding: 12px 16px;
+      font-size: 0.875rem;
+      color: #475467;
+      border-bottom: 1px solid var(--line);
+      vertical-align: middle;
+    }
+    tr.data { cursor: pointer; }
+    tr.data:hover td { background: #eff6ff; }
+    .proposed tr.data:hover td {
+      background: #f8fafc;
+      box-shadow: inset 2px 0 0 #111827;
+    }
+    .proposed tr.data:focus-visible {
+      outline: 2px solid #111827;
+      outline-offset: -2px;
+    }
+    .client {
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .agency {
+      margin-top: 2px;
+      font-size: 0.75rem;
+      color: #98a2b3;
+    }
+    .period { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .price {
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .pill {
+      display: inline-flex;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .ok { background: var(--green-bg); color: var(--green-fg); }
+    .wait { background: var(--amber-bg); color: var(--amber-fg); }
+    .no { background: var(--red-bg); color: var(--red-fg); }
+    .part { background: var(--soft-amber-bg); color: var(--soft-amber-fg); }
+    .muted { color: #98a2b3; }
+    .icons { display: flex; gap: 2px; }
+    .icon-btn {
+      width: 28px;
+      height: 28px;
+      border: 0;
+      background: transparent;
+      border-radius: 6px;
+      color: #d0d5dd;
+      display: grid;
+      place-items: center;
+    }
+    .icon-btn.on { color: #111827; }
+    .icon-btn svg { width: 18px; height: 18px; }
+    .sort { color: var(--ink); }
+    .sort-idle { color: #d0d5dd; }
+
+    td.flag {
+      width: 72px;
+      padding: 0;
+      text-align: center;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    td.flag span,
+    .flag-chip {
+      display: flex;
+      height: 52px;
+      align-items: center;
+      justify-content: center;
+    }
+    td.flag-yes,
+    .flag-chip.yes { background: #eaf6ee; color: #2f6f4e; }
+    td.flag-no,
+    .flag-chip.no { background: #f8e4e4; color: #b42318; }
+    .proposed tr.data:hover td.flag-yes { background: #eaf6ee; }
+    .proposed tr.data:hover td.flag-no { background: #f8e4e4; }
+    .flag-chip {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .phone {
+      width: 360px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      overflow: hidden;
+    }
+    .card-row {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line);
+      display: grid;
+      gap: 8px;
+    }
+    .card-row:hover { background: #f8fafc; box-shadow: inset 2px 0 0 #111827; }
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      align-items: flex-start;
+    }
+    .card-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .hint {
+      margin-top: 10px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <h1>Orderių lentelė — mockupas</h1>
+    <p class="lede">
+      Tas pats test-orders portalas. Dabar = 10 stulpelių kaip gyvenime.
+      A/B = 7 stulpeliai. C = tas pats turinys telefonui. Nieko nerašo į orderius.
+    </p>
+
+    <div class="tabs" role="tablist">
+      <button type="button" class="active" data-tab="now">Dabar</button>
+      <button type="button" data-tab="a">A · 7 stulpeliai</button>
+      <button type="button" data-tab="b">B · + hover / klaviatūra</button>
+      <button type="button" data-tab="c">C · Mobilus</button>
+    </div>
+
+    <div class="layout">
+      <div>
+        <section class="panel active" id="now">
+          <div class="sheet">
+            <div class="toolbar">
+              <h3>Kampanijos</h3>
+              <div class="tools">
+                <input class="search" value="Ieškoti pagal klientą…" readonly />
+                <button class="excel" type="button">Excel</button>
+                <span class="count">5 užsakymų</span>
+              </div>
+            </div>
+            <div class="scroll">
+              <table>
+                <caption>Kampanijos</caption>
+                <thead>
+                  <tr>
+                    <th>Klientas <span class="sort-idle">↕</span></th>
+                    <th>Agentūra <span class="sort-idle">↕</span></th>
+                    <th>Užsakymo Nr. <span class="sort-idle">↕</span></th>
+                    <th>Statusas <span class="sort-idle">↕</span></th>
+                    <th>Data nuo <span class="sort-idle">↕</span></th>
+                    <th>Data iki <span class="sort-idle">↕</span></th>
+                    <th>Media <span class="sort-idle">↕</span></th>
+                    <th>Kaina <span class="sort-idle">↕</span></th>
+                    <th>Sąskaita <span class="sort-idle">↕</span></th>
+                    <th>Išsiųsta <span class="sort-idle">↕</span></th>
+                  </tr>
+                </thead>
+                <tbody id="now-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" id="a">
+          <div class="sheet proposed">
+            <div class="toolbar">
+              <h3>Kampanijos</h3>
+              <div class="tools">
+                <input class="search" value="Ieškoti pagal klientą…" readonly />
+                <button class="excel" type="button">Excel</button>
+                <span class="count">5 užsakymų</span>
+              </div>
+            </div>
+            <div class="scroll">
+              <table>
+                <caption>Kampanijos</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Klientas / agentūra <span class="sort-idle">↕</span></th>
+                    <th scope="col">Nr. <span class="sort-idle">↕</span></th>
+                    <th scope="col">Laikotarpis <span class="sort">↓</span></th>
+                    <th scope="col" class="ctr">Statusas <span class="sort-idle">↕</span></th>
+                    <th scope="col" class="ctr">Media <span class="sort-idle">↕</span></th>
+                    <th scope="col" class="ctr">Sąskaita</th>
+                    <th scope="col" class="num">Kaina <span class="sort-idle">↕</span></th>
+                  </tr>
+                </thead>
+                <tbody id="a-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" id="b">
+          <div class="sheet proposed">
+            <div class="toolbar">
+              <h3>Kampanijos</h3>
+              <div class="tools">
+                <input class="search" value="Ieškoti pagal klientą…" readonly />
+                <button class="excel" type="button">Excel</button>
+                <span class="count">5 užsakymų</span>
+              </div>
+            </div>
+            <div class="scroll">
+              <table>
+                <caption>Kampanijos</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Klientas / agentūra <span class="sort-idle">↕</span></th>
+                    <th scope="col">Nr. <span class="sort-idle">↕</span></th>
+                    <th scope="col">Laikotarpis <span class="sort">↓</span></th>
+                    <th scope="col" class="ctr">Statusas <span class="sort-idle">↕</span></th>
+                    <th scope="col" class="ctr">Media <span class="sort-idle">↕</span></th>
+                    <th scope="col" class="ctr">Sąskaita</th>
+                    <th scope="col" class="num">Kaina <span class="sort-idle">↕</span></th>
+                  </tr>
+                </thead>
+                <tbody id="b-body"></tbody>
+              </table>
+            </div>
+          </div>
+          <p class="hint">Tab + Enter ant eilutės (B). Hover — kairys brūkšnys, ne mėlynas fonas.</p>
+        </section>
+
+        <section class="panel" id="c">
+          <div class="phone" id="c-body"></div>
+          <p class="hint">Tik &lt;640px. Desktop lieka lentelė A/B.</p>
+        </section>
+      </div>
+
+      <aside class="note">
+        <span class="kicker" id="note-kicker">Dabar</span>
+        <h2 id="note-title">10 stulpelių</h2>
+        <p id="note-body"></p>
+        <ul id="note-list"></ul>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const docIcon = `<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M7 3h8l4 4v14H7V3z"/><path stroke-linecap="round" d="M15 3v4h4"/></svg>`;
+    const sendIcon = `<svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>`;
+
+    const rows = [
+      { client: "Maxi-Cosi", agency: "Media House", nr: "5487", ok: true, from: "2026-09-15", to: "2026-09-21", media: "part", mediaLabel: "8/10", price: "1 456,86 €", issued: true, sent: false },
+      { client: "Lidl savaitė", agency: "DDB", nr: "5594", ok: true, from: "2026-09-18", to: "2026-09-23", media: "ok", mediaLabel: "Taip", price: "750,41 €", issued: true, sent: true },
+      { client: "JYSK", agency: "Carat", nr: "5588", ok: true, from: "2026-09-07", to: "2026-09-13", media: "ok", mediaLabel: "Taip", price: "3 210,00 €", issued: true, sent: true },
+      { client: "Random", agency: "Carat", nr: "5601", ok: false, from: "2026-09-15", to: "2026-09-21", media: "pending", mediaLabel: "—", price: "286,34 €", issued: false, sent: false },
+      { client: "Topo Centras Halloween", agency: "Open", nr: "5580", ok: false, from: "2026-11-16", to: "2026-11-28", media: "no", mediaLabel: "Ne", price: "10 744,84 €", issued: false, sent: false },
+    ];
+
+    const fmt = (iso) => {
+      const [y, m, d] = iso.split("-");
+      return `${y}-${m}-${d}`;
+    };
+    const period = (r) => `${fmt(r.from).slice(5)} – ${fmt(r.to).slice(5)}`;
+
+    const statusPill = (ok) =>
+      `<span class="pill ${ok ? "ok" : "wait"}">${ok ? "Patvirtinta" : "Nepatvirtinta"}</span>`;
+    const statusFlag = (ok) =>
+      `<td class="flag ${ok ? "flag-yes" : "flag-no"}" title="${ok ? "Patvirtinta" : "Nepatvirtinta"}"><span>${ok ? "V" : "X"}</span></td>`;
+    const statusChip = (ok) =>
+      `<span class="flag-chip ${ok ? "yes" : "no"}" title="${ok ? "Patvirtinta" : "Nepatvirtinta"}">${ok ? "V" : "X"}</span>`;
+    const mediaPill = (r) => {
+      if (r.media === "pending") return `<span class="muted">—</span>`;
+      const cls = r.media === "ok" ? "ok" : r.media === "part" ? "part" : "no";
+      return `<span class="pill ${cls}">${r.mediaLabel}</span>`;
+    };
+    const iconBtn = (on, svg, title) =>
+      `<span class="icon-btn ${on ? "on" : ""}" title="${title}">${svg}</span>`;
+    const icons = (r) => `
+      <div class="icons">
+        ${iconBtn(r.issued, docIcon, "Sąskaita")}
+        ${iconBtn(r.sent, sendIcon, "Išsiųsta")}
+      </div>`;
+
+    const nowRow = (r) => `<tr class="data">
+      <td class="client">${r.client}</td>
+      <td>${r.agency}</td>
+      <td>${r.nr}</td>
+      <td>${statusPill(r.ok)}</td>
+      <td class="period">${fmt(r.from)}</td>
+      <td class="period">${fmt(r.to)}</td>
+      <td>${mediaPill(r)}</td>
+      <td class="price">${r.price}</td>
+      <td>${iconBtn(r.issued, docIcon, "Sąskaita")}</td>
+      <td>${iconBtn(r.sent, sendIcon, "Išsiųsta")}</td>
+    </tr>`;
+
+    const compactRow = (r, focusable) => `<tr class="data" ${focusable ? 'tabindex="0"' : ""}>
+      <td>
+        <div class="client">${r.client}</div>
+        <div class="agency">${r.agency}</div>
+      </td>
+      <td>${r.nr}</td>
+      <td class="period">${period(r)}</td>
+      ${statusFlag(r.ok)}
+      <td class="ctr">${mediaPill(r)}</td>
+      <td class="ctr">${icons(r)}</td>
+      <td class="num price">${r.price}</td>
+    </tr>`;
+
+    const card = (r) => `<div class="card-row">
+      <div class="card-top">
+        <div>
+          <div class="client">${r.client}</div>
+          <div class="agency">${r.agency} · U-${r.nr}</div>
+        </div>
+        <div class="price">${r.price}</div>
+      </div>
+      <div class="card-meta">
+        <span class="period">${period(r)}</span>
+        ${statusChip(r.ok)}
+        ${mediaPill(r)}
+        ${icons(r)}
+      </div>
+    </div>`;
+
+    document.getElementById("now-body").innerHTML = rows.map(nowRow).join("");
+    document.getElementById("a-body").innerHTML = rows.map((r) => compactRow(r, false)).join("");
+    document.getElementById("b-body").innerHTML = rows.map((r) => compactRow(r, true)).join("");
+    document.getElementById("c-body").innerHTML = rows.map(card).join("");
+
+    const notes = {
+      now: {
+        kicker: "Dabar",
+        title: "10 stulpelių",
+        body: "Kaip test-orders portalas šiandien. Datos ir sąskaitos užima keturis stulpelius.",
+        list: [
+          "Kaina kairėje — nesilygiuoja",
+          "Klientas ir agentūra atskirai",
+          "Eilutė tik pele",
+        ],
+      },
+      a: {
+        kicker: "A",
+        title: "Tas pats turinys, 7 stulpeliai",
+        body: "Play skenavimas: stacked vardas, vienas laikotarpis, ikonos kartu, kaina dešinėje.",
+        list: [
+          "Statusas = V / X, ne žodžiai",
+          "Užsakymo Nr. lieka — filtras",
+          "Media 8/10 kaip dabar",
+          "Sticky antraštė nepakitusi",
+        ],
+      },
+      b: {
+        kicker: "B",
+        title: "A + eilutės jausmas",
+        body: "Tas pats A, tik hover su kairiu brūkšniu ir Tab/Enter. Jei A ok — B pigus priedas.",
+        list: [
+          "Be mėlyno hover",
+          "Focus ring klaviatūrai",
+          "Rikiavimas vizualiai ant laikotarpio",
+        ],
+      },
+      c: {
+        kicker: "C",
+        title: "Kortelės tik mobilui",
+        body: "Desktop lieka A arba B. Čia kiekviena kampanija — blokas, ne 7 stulpelių scroll.",
+        list: [
+          "Vardas ir kaina viršuje",
+          "Statusas / media / sąskaita apačioje",
+          "Nenaudoti kaip pagrindinio desktop vaizdo",
+        ],
+      },
+    };
+
+    const setTab = (id) => {
+      document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === id));
+      document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === id));
+      const n = notes[id];
+      document.getElementById("note-kicker").textContent = n.kicker;
+      document.getElementById("note-title").textContent = n.title;
+      document.getElementById("note-body").textContent = n.body;
+      document.getElementById("note-list").innerHTML = n.list.map((x) => `<li>${x}</li>`).join("");
+    };
+
+    document.querySelectorAll(".tabs button").forEach((b) => {
+      b.addEventListener("click", () => setTab(b.dataset.tab));
+    });
+    setTab("now");
+  </script>
+</body>
+</html>

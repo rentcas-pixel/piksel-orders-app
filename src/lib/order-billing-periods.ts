@@ -1,5 +1,5 @@
 import { startOfDay } from 'date-fns';
-import { daysInclusiveBetween, parseDateOnlyLocal } from '@/lib/date-utils';
+import { daysInclusiveBetween, formatDateInputValue, parseDateOnlyLocal } from '@/lib/date-utils';
 import type { Order } from '@/types';
 
 export interface OrderBillingPeriod {
@@ -14,6 +14,21 @@ export function hasActiveBillingPeriods(
   periods: OrderBillingPeriod[] | null | undefined
 ): boolean {
   return (periods?.length ?? 0) > 0;
+}
+
+/** Round shares independently, then put leftover cents on the last month so they sum to total. */
+export function assignRoundedShares(weights: number[], totalAmount: number): number[] {
+  if (weights.length === 0) return [];
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  if (totalWeight <= 0) return weights.map(() => 0);
+  const totalCents = Math.round(totalAmount * 100);
+  const amountsCents = weights.map((weight, index) => {
+    if (index === weights.length - 1) return 0;
+    return Math.round((weight / totalWeight) * totalCents);
+  });
+  const allocated = amountsCents.slice(0, -1).reduce((sum, amount) => sum + amount, 0);
+  amountsCents[amountsCents.length - 1] = totalCents - allocated;
+  return amountsCents.map((cents) => cents / 100);
 }
 
 export function sortBillingPeriods(periods: OrderBillingPeriod[]): OrderBillingPeriod[] {
@@ -122,12 +137,17 @@ export function getBillableMonthlyDistribution(
     walk.setDate(walk.getDate() + 1);
   }
 
-  return Array.from(buckets.values())
-    .sort((a, b) => a.year - b.year || a.month - b.month)
-    .map((entry) => ({
-      ...entry,
-      amount: Math.round((entry.days / totalBillableDays) * totalAmount * 100) / 100,
-    }));
+  const entries = Array.from(buckets.values()).sort(
+    (a, b) => a.year - b.year || a.month - b.month
+  );
+  const amounts = assignRoundedShares(
+    entries.map((entry) => entry.days),
+    totalAmount
+  );
+  return entries.map((entry, index) => ({
+    ...entry,
+    amount: amounts[index] ?? 0,
+  }));
 }
 
 export function billablePeriodInMonth(
@@ -412,4 +432,69 @@ export function filterOrdersForCurrentPeriodTab<T extends Pick<Order, 'id' | 'fr
   referenceDate?: Date
 ): T[] {
   return filterOrdersForPeriodTab(orders, 'current', periodsMap, referenceDate);
+}
+
+type CampaignWaveSource = {
+  id?: string;
+  from?: string;
+  to?: string;
+  active_from?: string;
+  active_to?: string;
+};
+
+function asCampaignWaveList(value: unknown): CampaignWaveSource[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (item): item is CampaignWaveSource => !!item && typeof item === 'object'
+  );
+}
+
+function toOrderBillingPeriod(period: CampaignWaveSource): OrderBillingPeriod | null {
+  const activeFrom = formatDateInputValue(String(period.active_from || period.from || '').trim());
+  const activeTo = formatDateInputValue(String(period.active_to || period.to || '').trim());
+  if (!parseDateOnlyLocal(activeFrom) || !parseDateOnlyLocal(activeTo) || activeFrom > activeTo) {
+    return null;
+  }
+  const id = String(period.id || '').trim();
+  return id ? { id, active_from: activeFrom, active_to: activeTo } : { active_from: activeFrom, active_to: activeTo };
+}
+
+/**
+ * Play kampanijos bangos. Skaičiuoklė jas rašo į details.billingPeriods ({from, to})
+ * arba į užsakymo billingPeriods ({active_from, active_to}).
+ */
+export function billingPeriodsFromOrder(
+  order: (Pick<Order, 'details'> & { billingPeriods?: unknown }) | null | undefined
+): OrderBillingPeriod[] {
+  if (!order) return [];
+  const fromDetails = asCampaignWaveList(order.details?.billingPeriods)
+    .map(toOrderBillingPeriod)
+    .filter((period): period is OrderBillingPeriod => period != null);
+  if (fromDetails.length > 0) return fromDetails;
+  return asCampaignWaveList(order.billingPeriods)
+    .map(toOrderBillingPeriod)
+    .filter((period): period is OrderBillingPeriod => period != null);
+}
+
+/** Aktyvios bangos Excel lapams. Tuščia — ištisinė kampanija, vienas lapas. */
+export function campaignWavesFromOrder(order: unknown): Array<{ from: string; to: string }> {
+  if (!order || typeof order !== 'object') return [];
+  return sortBillingPeriods(
+    billingPeriodsFromOrder(
+      order as Pick<Order, 'details'> & { billingPeriods?: unknown }
+    )
+  ).map((period) => ({
+    from: period.active_from,
+    to: period.active_to,
+  }));
+}
+
+export function firstCampaignWaves(
+  ...orders: unknown[]
+): Array<{ from: string; to: string }> {
+  for (const order of orders) {
+    const waves = campaignWavesFromOrder(order);
+    if (waves.length > 0) return waves;
+  }
+  return [];
 }

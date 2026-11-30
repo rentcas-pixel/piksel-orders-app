@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="lt">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Piksel · Miestų navigacija — 10 variantų</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <style>
+      * { box-sizing: border-box; }
+      html, body, button, input { margin: 0; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      body { background: #f4f6f8; color: #172033; }
+      button, input { font: inherit; }
+      button { cursor: pointer; }
+      .page { width: min(1180px, calc(100% - 48px)); margin: 0 auto; padding: 28px 0 80px; }
+      .intro h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.3px; }
+      .intro p { margin: 8px 0 0; max-width: 720px; color: #667085; font-size: 14px; line-height: 1.45; }
+      .jumps { display: flex; flex-wrap: wrap; gap: 6px; margin: 18px 0 8px; position: sticky; top: 0; z-index: 20; padding: 10px 0; background: #f4f6f8; }
+      .jumps a { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; height: 32px; padding: 0 8px; border: 1px solid #e1e6ed; border-radius: 8px; background: #fff; color: #344054; font-size: 13px; font-weight: 600; text-decoration: none; }
+      .jumps a:hover { background: #f8fafc; }
+      .variant { margin-top: 28px; }
+      .variant-meta { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 10px; }
+      .num { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #fff; border: 1px solid #e4e9f0; color: #172033; font-size: 13px; font-weight: 650; }
+      .variant-meta h2 { margin: 2px 0 0; font-size: 16px; font-weight: 650; }
+      .variant-meta p { margin: 3px 0 0; color: #667085; font-size: 13px; }
+
+      .panel { background: #fff; border: 1px solid #dcdfea; border-radius: 12px; }
+      .panel-header { display: flex; align-items: center; gap: 16px; min-height: 68px; padding: 14px 24px 10px; }
+      .tabs { display: inline-flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid #e4e9f0; border-radius: 10px; background: #f7f9fc; }
+      .tabs button, .seg button { min-height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: transparent; color: #5b677a; font-size: 14px; font-weight: 600; }
+      .tabs button.on, .seg button.on { color: #172033; background: #fff; box-shadow: 0 1px 3px rgba(16, 24, 40, 0.08); }
+      .city-title { font-size: 16px; font-weight: 650; }
+      .filters { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 8px 24px 16px; }
+      .search { display: flex; align-items: center; gap: 8px; width: 245px; height: 38px; padding: 0 12px; border: 1px solid #e1e6ed; border-radius: 9px; background: #fff; color: #98a2b3; font-size: 14px; }
+      .search input { width: 100%; border: 0; outline: 0; background: transparent; color: #172033; font-size: 14px; }
+      .ghost { height: 38px; padding: 0 12px; border: 1px solid #e1e6ed; border-radius: 9px; background: #fff; color: #111827; font-size: 13px; font-weight: 500; }
+      .ghost:hover, .rail-item:hover, .link-row button:hover { background: #f8fafc; }
+      .ghost.on { border-color: #b7c0cc; color: #172033; }
+      .packages { display: flex; gap: 11px; margin-left: auto; }
+      .pkg { position: relative; height: 40px; padding: 0 18px; border-radius: 8px; background: #fff; font-size: 13px; font-weight: 600; }
+      .pkg.blue { border: 1px solid #2563eb; color: #2563eb; }
+      .pkg.green { border: 1px solid #16a34a; color: #16a34a; }
+      .pkg i { position: absolute; top: -6px; right: -5px; min-width: 27px; padding: 1px 6px; border-radius: 999px; background: #ef4444; color: #fff; font-style: normal; font-size: 9px; font-weight: 700; line-height: 1.35; }
+
+      .body { display: flex; height: 390px; border-top: 1px solid #eef1f5; }
+      .rail { width: 168px; flex: 0 0 168px; overflow: auto; border-right: 1px solid #e6ebf2; background: #fafbfc; padding: 10px 8px 16px; }
+      .rail.narrow { width: 132px; flex-basis: 132px; }
+      .rail.tabbox { margin: 10px; width: 176px; flex-basis: 176px; height: calc(100% - 20px); border: 1px solid #e4e9f0; border-radius: 10px; background: #f7f9fc; }
+      .kicker, .group-label { margin: 12px 10px 4px; color: #98a2b3; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+      .group-label { display: flex; align-items: center; height: 32px; margin: 8px 0 4px; padding: 0 10px; background: #eef0f3; border-radius: 6px; letter-spacing: 0; text-transform: none; font-size: 13px; color: #172033; }
+      .rail-item, .menu button, .link-row button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #344054; font-size: 14px; font-weight: 500; text-align: left; }
+      .rail-item.on { background: #eef2f6; color: #172033; font-weight: 650; }
+      .rail.tabbox .rail-item.on { background: #fff; box-shadow: 0 1px 3px rgba(16, 24, 40, 0.08); }
+      .count { color: #98a2b3; font-size: 12px; font-weight: 500; }
+      .main { flex: 1; min-width: 0; overflow: auto; }
+      .colhead { position: sticky; top: 0; z-index: 3; background: #fafbfc; }
+      table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+      th { padding: 12px 8px; color: #68748a; background: #fafbfc; border-bottom: 1px solid #dfe4eb; font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; text-align: center; }
+      td { padding: 10px 8px; border-bottom: 1px solid #dfe4eb; color: #a1a8b3; font-size: 14px; text-align: center; white-space: nowrap; }
+      th:first-child, td:first-child { width: 28%; text-align: left; padding-left: 18px; }
+      th:not(:last-child), td:not(:last-child) { border-right: 1px solid #eef1f5; }
+      .screen-cell { display: flex; align-items: center; gap: 10px; color: #172033; }
+      .screen-cell strong { font-weight: 600; }
+      .pill { display: inline-flex; margin-left: 6px; padding: 1px 6px; border: 1px solid #e1e6ec; border-radius: 999px; color: #7f8999; font-size: 11px; font-weight: 500; }
+      .switch { width: 34px; height: 18px; border-radius: 99px; background: #dfe4ea; flex: 0 0 auto; }
+      .city-head { position: sticky; top: 41px; z-index: 2; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 18px; background: #eef0f3; border-bottom: 1px solid #e3e7ed; font-size: 14px; font-weight: 650; }
+      .city-head span { color: #98a2b3; font-size: 13px; font-weight: 500; }
+
+      .under { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 24px 14px; }
+      .seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid #e4e9f0; border-radius: 10px; background: #f7f9fc; }
+      .seg button { display: inline-flex; align-items: center; gap: 6px; }
+      .seg .count { font-size: 12px; }
+      .link-row { display: flex; flex-wrap: wrap; gap: 4px 2px; padding: 0 18px 14px; }
+      .link-row button { width: auto; gap: 6px; color: #667085; font-weight: 500; }
+      .link-row button.on { color: #172033; font-weight: 650; background: transparent; }
+
+      .pick { position: relative; width: 220px; }
+      .pick > button { width: 100%; height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; border: 1px solid #dfe4eb; border-radius: 8px; background: #fff; color: #172033; font-size: 14px; font-weight: 400; box-shadow: 0 1px 2px rgba(16, 24, 40, .025); }
+      .pick.open > button { border-color: #7ca4ff; box-shadow: 0 0 0 3px rgba(37, 99, 235, .08); }
+      .pick svg { width: 18px; height: 18px; fill: none; stroke: #9aa4b2; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .pick.open svg { transform: rotate(180deg); stroke: #2563eb; }
+      .menu { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; right: 0; max-height: 280px; overflow: auto; padding: 5px; border: 1px solid #dfe4eb; border-radius: 10px; background: #fff; box-shadow: 0 12px 28px rgba(16, 24, 40, .14), 0 3px 8px rgba(16, 24, 40, .06); }
+      .menu button.selected { color: #245fd7; background: #edf3ff; }
+      .menu button:hover { background: #f4f7fc; }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <div class="intro">
+        <h1>10 variantų, tas pats skaičiuoklės stilius</h1>
+        <p>Tabai, paieška, paketų mygtukai, lentelė ir plonos miestų antraštės paimti iš dabartinės skaičiuoklės. Skiriasi tik tai, kaip pasirenkamas miestas. Paspausk miestą kiekviename variante.</p>
+      </div>
+      <nav class="jumps" id="jumps"></nav>
+      <div id="list"></div>
+    </div>
+    <script>
+      const CITIES = [
+        ["Vilnius", [["Panorama", "Statinis", "225 000", "161,41 €"], ["Laisvės kelias", "Statinis", "198 400", "161,41 €"], ["Narbuto žiedas", "Statinis", "186 200", "161,41 €"], ["Justiniškės", "Video", "174 800", "161,41 €"]]],
+        ["Kaunas", [["Urmas", "Video", "225 954", "177,45 €"], ["Taikos", "Video", "223 146", "177,45 €"], ["Pramonės", "Video", "222 408", "177,45 €"], ["Akropolis", "Video", "239 400", "177,45 €"]]],
+        ["Klaipėda", [["Baltijos", "Video", "96 400", "148,20 €"], ["Centras", "Video", "88 200", "148,20 €"], ["Šilutės", "Video", "74 600", "148,20 €"]]],
+        ["Šiauliai", [["Dubijos", "Video", "61 200", "132,40 €"], ["Rūta", "Video", "54 800", "132,40 €"]]],
+        ["Panevėžys", [["RYO", "Video", "48 200", "128,10 €"], ["Klaipėdos", "Video", "46 400", "128,10 €"], ["Vilniaus", "Video", "44 100", "128,10 €"]]],
+        ["Regionai", [["Mažeikiai", "Video", "38 400", "119,20 €"], ["Alytus", "Video", "36 200", "119,20 €"], ["Marijampolė", "Video", "31 800", "119,20 €"], ["Utena", "Video", "28 600", "119,20 €"]]]
+      ];
+      const COUNTS = { Vilnius: 21, Kaunas: 14, Klaipėda: 3, Šiauliai: 2, Panevėžys: 5, Regionai: 7 };
+      const VARIANTS = [
+        ["rail", "Kairysis sąrašas", "Tai, kas dabar skaičiuoklėje. Visi, Nauji, Top 3 ir miestai vienoje kolonoje."],
+        ["cities", "Tik miestai kairėje", "Kolonoje tik miestai. Nauji ir Top 3 yra tokie pat mygtukai kaip „Pasirinkti visus“."],
+        ["narrow", "Siauresnė kolona", "Tas pats sąrašas, tik siauresnis, kad lentelei liktų daugiau vietos."],
+        ["tabbox", "Kolona kaip tabų dėžutė", "Pasirinktas miestas atrodo kaip aktyvus Ekranai / Viadukai tabas."],
+        ["segmented", "Miestai po paieška", "Visi miestai vienoje tabų juostoje, ne atskiri rėmeliai kaip seniau."],
+        ["links", "Tik tekstas", "Jokio rėmelio ir fono. Aktyvus miestas tiesiog tamsesnis."],
+        ["select", "Vienas laukas, kaip klipo trukmė", "Įrankių juosta lieka tuščia. Miestas pasirenkamas tuo pačiu meniu kaip trukmė."],
+        ["title", "Miestas antraštėje", "Pasirinktas miestas stovi šalia Ekranai / Viadukai, keitimas tame pačiame lauke."],
+        ["grouped", "Didieji ir kiti", "Vilnius su Kaunu atskirti nuo mažesnių miestų ta pačia pilka antrašte kaip lentelėje."],
+        ["index", "Indeksas, sąrašas nesitraukia", "Paspaudimas nenuima kitų miestų. Nustumią į tą miestą tame pačiame sąraše."]
+      ];
+
+      const countWord = (n) => {
+        const last = n % 10;
+        const teen = n % 100;
+        if (last === 1 && teen !== 11) return "ekranas";
+        if (last >= 2 && last <= 9 && (teen < 11 || teen > 19)) return "ekranai";
+        return "ekranų";
+      };
+      const chevron = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 7.5 4.5 4.5 4.5-4.5"/></svg>`;
+
+      function railItems(city, extras) {
+        const all = extras
+          ? `<button type="button" class="rail-item${city === "Visi" ? " on" : ""}" data-pick="Visi"><span>Visi</span><span class="count">52</span></button>
+             <button type="button" class="rail-item${city === "Nauji" ? " on" : ""}" data-pick="Nauji"><span>Nauji</span><span class="count">4</span></button>
+             <button type="button" class="rail-item${city === "Top 3" ? " on" : ""}" data-pick="Top 3"><span>Top 3</span><span class="count">3</span></button>
+             <div class="kicker">Miestai</div>`
+          : `<button type="button" class="rail-item${city === "Visi" ? " on" : ""}" data-pick="Visi"><span>Visi</span><span class="count">52</span></button>`;
+        return all + CITIES.map(([name]) => `<button type="button" class="rail-item${city === name ? " on" : ""}" data-pick="${name}"><span>${name}</span><span class="count">${COUNTS[name]}</span></button>`).join("");
+      }
+
+      function groupedRail(city) {
+        const item = (name) => `<button type="button" class="rail-item${city === name ? " on" : ""}" data-pick="${name}"><span>${name}</span><span class="count">${COUNTS[name]}</span></button>`;
+        return `<button type="button" class="rail-item${city === "Visi" ? " on" : ""}" data-pick="Visi"><span>Visi</span><span class="count">52</span></button>
+          <div class="group-label">Didieji</div>
+          ${item("Vilnius")}${item("Kaunas")}
+          <div class="group-label">Kiti</div>
+          ${["Klaipėda", "Šiauliai", "Panevėžys", "Regionai"].map(item).join("")}`;
+      }
+
+      function cityButtons(city, className) {
+        const names = ["Visi", ...CITIES.map(([name]) => name)];
+        return names.map((name) => {
+          const count = name === "Visi" ? 52 : COUNTS[name];
+          return `<button type="button" class="${className}${city === name ? " on" : ""}" data-pick="${name}"><span>${name}</span><span class="count">${count}</span></button>`;
+        }).join("");
+      }
+
+      function menuButtons(city) {
+        const names = ["Visi", "Nauji", "Top 3", ...CITIES.map(([name]) => name)];
+        return names.map((name) => `<button type="button" class="${city === name ? "selected" : ""}" data-pick="${name}">${name}</button>`).join("");
+      }
+
+      function row(screen) {
+        return `<tr><td><div class="screen-cell"><span class="switch"></span><div><strong>${screen[0]}</strong><span class="pill">${screen[1]}</span></div></div></td><td>1 800</td><td>${screen[2]}</td><td>0,099</td><td>0,80</td><td>887,25 €</td><td>80%</td><td>${screen[3]}</td></tr>`;
+      }
+
+      function section(name, screens, limit) {
+        const shown = screens.slice(0, limit);
+        const total = COUNTS[name] || shown.length;
+        return `<div class="city-block" data-city-block="${name}"><div class="city-head"><strong>${name}</strong><span>${total} ${countWord(total)}</span></div><table><tbody>${shown.map(row).join("")}</tbody></table></div>`;
+      }
+
+      function tableFor(city, allCities) {
+        const head = `<div class="colhead"><table><thead><tr><th>Ekranas</th><th>Parodymai</th><th>OTS</th><th>Klipo kaina</th><th>CPT</th><th>Bruto</th><th>Nuolaida</th><th>Kaina</th></tr></thead></table></div>`;
+        let body = "";
+        if (city === "Nauji") body = `<div class="city-head"><strong>Nauji</strong><span>4 ekranai</span></div><table><tbody>${CITIES[0][1].slice(0, 2).map(row).join("")}</tbody></table>`;
+        else if (city === "Top 3") body = `<div class="city-head"><strong>Top 3</strong><span>3 ekranai</span></div><table><tbody>${[CITIES[0][1][0], CITIES[1][1][3], CITIES[1][1][0]].map(row).join("")}</tbody></table>`;
+        else if (allCities || city === "Visi") body = CITIES.map(([name, screens]) => section(name, screens, 2)).join("");
+        else {
+          const found = CITIES.find(([name]) => name === city);
+          body = found ? section(found[0], found[1], 4) : "";
+        }
+        return `<div class="main">${head}${body}</div>`;
+      }
+
+      function packages(city) {
+        const badge = city === "Visi" ? `<i>86%</i>` : "";
+        return `<div class="packages"><button type="button" class="pkg blue">Vilniaus paketas${badge}</button><button type="button" class="pkg green">Kauno paketas${badge}</button></div>`;
+      }
+
+      function tabs(cityTitle) {
+        return `<div class="panel-header"><div class="tabs"><button type="button" class="on">Ekranai</button><button type="button">Viadukai</button></div>${cityTitle ? `<div class="city-title">${cityTitle}</div>` : ""}</div>`;
+      }
+
+      function filters(city, extra) {
+        return `<div class="filters"><label class="search"><span>⌕</span><input placeholder="Ieškoti ekrano ar miesto" /></label><button type="button" class="ghost">Pasirinkti visus</button>${extra || ""}${packages(city)}</div>`;
+      }
+
+      function render(panel) {
+        const kind = panel.dataset.kind;
+        const city = panel.dataset.city || "Vilnius";
+        const open = panel.dataset.open === "true";
+        let nav = "";
+        let extra = "";
+        let under = "";
+        let title = "";
+        if (kind === "rail" || kind === "narrow") nav = `<aside class="rail${kind === "narrow" ? " narrow" : ""}">${railItems(city, true)}</aside>`;
+        if (kind === "cities") {
+          nav = `<aside class="rail">${railItems(city, false)}</aside>`;
+          extra = `<button type="button" class="ghost${city === "Nauji" ? " on" : ""}" data-pick="Nauji">Nauji</button><button type="button" class="ghost${city === "Top 3" ? " on" : ""}" data-pick="Top 3">Top 3</button>`;
+        }
+        if (kind === "tabbox") nav = `<aside class="rail tabbox">${railItems(city, true)}</aside>`;
+        if (kind === "segmented") under = `<div class="under"><div class="seg">${cityButtons(city, "")}</div></div>`;
+        if (kind === "links") under = `<div class="link-row">${cityButtons(city, "")}</div>`;
+        if (kind === "select" || kind === "title") {
+          const pick = `<div class="pick${open ? " open" : ""}"><button type="button" data-toggle>${city}${chevron}</button>${open ? `<div class="menu">${menuButtons(city)}</div>` : ""}</div>`;
+          if (kind === "select") extra = pick;
+          else title = pick;
+        }
+        if (kind === "grouped") nav = `<aside class="rail">${groupedRail(city)}</aside>`;
+        if (kind === "index") {
+          const current = city === "Visi" ? "Vilnius" : city;
+          nav = `<aside class="rail">${CITIES.map(([name]) => `<button type="button" class="rail-item${current === name ? " on" : ""}" data-pick="${name}"><span>${name}</span><span class="count">${COUNTS[name]}</span></button>`).join("")}</aside>`;
+        }
+        const showAll = kind === "index" || city === "Visi";
+        panel.innerHTML = `${tabs(title)}${filters(city, extra)}${under}<div class="body">${nav}${tableFor(showAll ? "Visi" : city, kind === "index")}</div>`;
+        if (kind === "index") {
+          const block = panel.querySelector(`[data-city-block="${city === "Visi" ? "Vilnius" : city}"]`);
+          const main = panel.querySelector(".main");
+          if (block && main) main.scrollTop = block.offsetTop - 41;
+        }
+      }
+
+      const list = document.querySelector("#list");
+      const jumps = document.querySelector("#jumps");
+      VARIANTS.forEach(([kind, title, note], index) => {
+        const n = index + 1;
+        jumps.insertAdjacentHTML("beforeend", `<a href="#v${n}">${n}</a>`);
+        list.insertAdjacentHTML("beforeend", `<section class="variant" id="v${n}"><div class="variant-meta"><span class="num">${n}</span><div><h2>${title}</h2><p>${note}</p></div></div><div class="panel" data-kind="${kind}" data-city="Vilnius"></div></section>`);
+      });
+      document.querySelectorAll(".panel").forEach(render);
+      list.addEventListener("click", (event) => {
+        const panel = event.target.closest(".panel");
+        if (!panel) return;
+        if (event.target.closest("[data-toggle]")) {
+          panel.dataset.open = panel.dataset.open === "true" ? "false" : "true";
+          render(panel);
+          return;
+        }
+        const pick = event.target.closest("[data-pick]");
+        if (!pick) return;
+        panel.dataset.city = pick.dataset.pick;
+        panel.dataset.open = "false";
+        render(panel);
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="lt">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Miesto juosta — 5 variantai</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <style>
+      :root {
+        --ink: #172033;
+        --muted: #98a2b3;
+        --head: #59657b;
+        --line: #dcdfea;
+        --bar: #eef0f3;
+        --green: #16b978;
+        --green-ink: #168654;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: #f3f4f7;
+        color: var(--ink);
+        font-family: Inter, system-ui, sans-serif;
+        font-size: 14px;
+      }
+      header.page {
+        width: min(1180px, calc(100% - 48px));
+        margin: 28px auto 8px;
+      }
+      header.page h1 { margin: 0 0 6px; font-size: 20px; font-weight: 650; letter-spacing: -0.02em; }
+      header.page p { margin: 0; color: #667085; max-width: 720px; line-height: 1.45; }
+      nav.jump { display: flex; gap: 8px; width: min(1180px, calc(100% - 48px)); margin: 16px auto 0; }
+      nav.jump a {
+        display: inline-flex;
+        align-items: center;
+        height: 32px;
+        padding: 0 12px;
+        border: 1px solid #e4e9f0;
+        border-radius: 8px;
+        background: #fff;
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      main { width: min(1180px, calc(100% - 48px)); margin: 16px auto 48px; display: grid; gap: 16px; }
+      article {
+        display: grid;
+        grid-template-columns: 280px minmax(0, 1fr);
+        gap: 20px;
+        padding: 16px;
+        border: 1px solid #e4e9f0;
+        border-radius: 12px;
+        background: #fff;
+      }
+      .copy h2 { margin: 0 0 6px; font-size: 15px; }
+      .copy p { margin: 0; color: #667085; line-height: 1.45; }
+      .copy .zero { margin-top: 10px; color: #98a2b3; font-size: 13px; }
+      .frame {
+        height: 248px;
+        overflow: auto;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: #f9f9fb;
+      }
+      .colhead, .city {
+        position: sticky;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .colhead {
+        top: 0;
+        z-index: 3;
+        height: 47px;
+        padding: 0 18px 0 23px;
+        background: #fafbfc;
+        box-shadow: 0 1px 0 var(--line);
+        color: var(--head);
+        font-weight: 600;
+      }
+      .colhead span { margin-left: auto; color: #c5ccd6; font-weight: 500; font-size: 13px; }
+      .city {
+        top: 47px;
+        z-index: 2;
+        height: 38px;
+        padding: 0 18px 0 23px;
+        background: var(--bar);
+        border-bottom: 1px solid #e3e7ed;
+        color: var(--ink);
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .city .count { color: var(--muted); font-size: 13px; font-weight: 500; }
+      .city .count b { color: var(--ink); font-weight: 600; }
+      .city .count b.ok { color: var(--green); }
+      .city .picked { color: var(--green-ink); font-size: 13px; font-weight: 600; }
+      .city .right { margin-left: auto; }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        height: 61px;
+        padding: 0 18px 0 23px;
+        border-bottom: 1px solid #edf0f4;
+        background: #f9f9fb;
+        cursor: pointer;
+      }
+      .row.on { background: #fff; box-shadow: inset 3px 0 0 #1dbb7a; }
+      .row strong { font-size: 15px; font-weight: 650; }
+      .row .rest { margin-left: auto; color: #c5ccd6; font-size: 13px; }
+      .switch { position: relative; width: 41px; height: 22px; flex: 0 0 auto; }
+      .switch i {
+        position: absolute;
+        inset: 0;
+        border-radius: 999px;
+        background: #dfe4ea;
+      }
+      .switch i::after {
+        content: "";
+        position: absolute;
+        width: 18px;
+        height: 18px;
+        top: 2px;
+        left: 2px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, .2);
+      }
+      .row.on .switch i { background: var(--green); }
+      .row.on .switch i::after { transform: translateX(19px); }
+      @media (max-width: 800px) {
+        article { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="page">
+      <h1>Miesto juosta, kai ekranai jau pasirinkti</h1>
+      <p>Juostos aukštis ir šriftas kaip skaičiuoklėje. Paspaudus eilutę skaičius persiskaičiuoja. Kol nieko nepasirinkta, juosta lieka „Vilnius 21 ekranas“.</p>
+    </header>
+    <nav class="jump">
+      <a href="#v1">1 Sakinys</a>
+      <a href="#v2">2 4 iš 21</a>
+      <a href="#v3">3 Dešinėje</a>
+      <a href="#v4">4 Žalia pastaba</a>
+      <a href="#v5">5 Trupmena</a>
+    </nav>
+    <main id="list"></main>
+    <script>
+      const total = 21;
+      const names = ["Panorama", "Laisvės kelias", "Narbuto žiedas", "Justiniškės", "Ateities", "Žirmūnai", "Savanorių", "Ozas"];
+      const variants = [
+        {
+          id: "v1",
+          title: "1. Sakinys",
+          text: "Kaip eskize: prie esamo skaičiaus prirašoma, kiek jau įjungta.",
+          render(on) {
+            if (!on) return base();
+            return `${city()}<span class="count">21 ekranas</span><span class="count">(pasirinkta ${on})</span>`;
+          },
+        },
+        {
+          id: "v2",
+          title: "2. 4 iš 21",
+          text: "Bendras skaičius pasikeičia į pasirinktus iš visų. Ketvertas tamsesnis, kad kristų į akis.",
+          render(on) {
+            if (!on) return base();
+            return `${city()}<span class="count"><b>${on}</b> iš ${total}</span>`;
+          },
+        },
+        {
+          id: "v3",
+          title: "3. Skaičius dešinėje",
+          text: "Kairė lieka kaip dabar. „4 iš 21“ atsistoja dešiniame juostos krašte ir nepastumia miesto vardo.",
+          render(on) {
+            return `${base()}${on ? `<span class="count right">${on} iš ${total}</span>` : ""}`;
+          },
+        },
+        {
+          id: "v4",
+          title: "4. Žalia pastaba",
+          text: "„21 ekranas“ niekur nedingsta. Šalia atsiranda žalias „4 pasirinkta“, ta pačia žalia kaip jungiklis.",
+          render(on) {
+            return `${base()}${on ? `<span class="picked">${on} pasirinkta</span>` : ""}`;
+          },
+        },
+        {
+          id: "v5",
+          title: "5. Trupmena",
+          text: "Trumpiausia forma toje pačioje vietoje, kur dabar „21 ekranas“. Pasirinkti pažymėti žaliai.",
+          render(on) {
+            if (!on) return base();
+            return `${city()}<span class="count"><b class="ok">${on}</b> / ${total}</span>`;
+          },
+        },
+      ];
+
+      function city() {
+        return "<strong>Vilnius</strong>";
+      }
+      function base() {
+        return `${city()}<span class="count">21 ekranas</span>`;
+      }
+
+      const root = document.getElementById("list");
+      variants.forEach((variant) => {
+        const on = new Set(names.slice(0, 4));
+        const article = document.createElement("article");
+        article.id = variant.id;
+        article.innerHTML = `
+          <div class="copy">
+            <h2>${variant.title}</h2>
+            <p>${variant.text}</p>
+            <p class="zero">0 pasirinktų: Vilnius 21 ekranas</p>
+          </div>
+          <div class="frame">
+            <div class="colhead">Ekranas<span>Parodymai · OTS · Kaina</span></div>
+            <div class="city"></div>
+            <div class="rows"></div>
+          </div>`;
+        const cityEl = article.querySelector(".city");
+        const rowsEl = article.querySelector(".rows");
+        function paint() {
+          cityEl.innerHTML = variant.render(on.size);
+          rowsEl.innerHTML = names.map((name) => {
+            const picked = on.has(name);
+            return `<div class="row${picked ? " on" : ""}" data-name="${name}"><span class="switch"><i></i></span><strong>${name}</strong></div>`;
+          }).join("");
+        }
+        rowsEl.addEventListener("click", (event) => {
+          const row = event.target.closest(".row");
+          if (!row) return;
+          const name = row.dataset.name;
+          if (on.has(name)) on.delete(name);
+          else on.add(name);
+          paint();
+        });
+        paint();
+        root.appendChild(article);
+      });
+    </script>
+  </body>
+</html>

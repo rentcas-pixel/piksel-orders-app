@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mockup — kampanijos split (2 variantai)</title>
+  <style>
+    :root {
+      --ink: #101828;
+      --muted: #667085;
+      --line: #e4e7ec;
+      --bg: #f4f6f8;
+      --card: #fff;
+      --blue: #2f6fed;
+      --blue-soft: #eef3ff;
+      --amber-bg: #fffbeb;
+      --amber-line: #f5d9a8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(ellipse 80% 50% at 10% 0%, #e8eef8 0%, transparent 55%),
+        radial-gradient(ellipse 60% 40% at 90% 10%, #f0ebe3 0%, transparent 50%),
+        var(--bg);
+      min-height: 100vh;
+    }
+    .page {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 36px 24px 64px;
+    }
+    .intro h1 {
+      margin: 0 0 8px;
+      font-size: 1.65rem;
+      letter-spacing: -0.02em;
+    }
+    .intro p {
+      margin: 0 0 28px;
+      color: var(--muted);
+      max-width: 52rem;
+      line-height: 1.5;
+    }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+    .tabs button {
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tabs button.active {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #fff;
+    }
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .stage {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      gap: 20px;
+      align-items: start;
+    }
+    .stage-note {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 20px 22px;
+      box-shadow: 0 8px 24px rgba(16, 24, 40, 0.04);
+    }
+    .stage-note h2 {
+      margin: 0 0 8px;
+      font-size: 1.05rem;
+    }
+    .stage-note ul {
+      margin: 12px 0 0;
+      padding-left: 1.15rem;
+      color: var(--muted);
+      line-height: 1.55;
+      font-size: 0.9rem;
+    }
+    .stage-note .pros {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+      font-size: 0.85rem;
+      color: #344054;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--blue);
+      background: var(--blue-soft);
+      padding: 3px 8px;
+      border-radius: 6px;
+      margin-bottom: 10px;
+    }
+
+    /* Calculator sidebar chrome */
+    .sidebar {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px 16px 20px;
+      box-shadow: 0 10px 30px rgba(16, 24, 40, 0.06);
+    }
+    .sidebar-title {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #98a2b3;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 14px;
+    }
+    .field { margin-bottom: 14px; }
+    .field-label {
+      display: block;
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: #344054;
+      margin-bottom: 7px;
+    }
+    .period-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .iso {
+      flex: 1;
+      height: 40px;
+      border: 1px solid #dfe4eb;
+      border-radius: 8px;
+      padding: 0 10px;
+      font-size: 0.85rem;
+      background: #fff;
+      color: var(--ink);
+    }
+    .arrow { color: #98a2b3; font-size: 0.85rem; }
+    .linkish {
+      border: 0;
+      background: none;
+      color: var(--blue);
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 0;
+    }
+    .linkish.muted { color: var(--muted); font-weight: 500; }
+    .period-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 7px;
+    }
+
+    /* Variant A — inline waves */
+    .waves {
+      margin-top: 10px;
+      border: 1px solid var(--amber-line);
+      background: var(--amber-bg);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .waves-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .waves-top strong {
+      display: block;
+      font-size: 0.82rem;
+    }
+    .waves-top span {
+      display: block;
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .wave-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px;
+      margin-bottom: 8px;
+    }
+    .wave-row label {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+    .wave-row .iso { height: 34px; width: 118px; flex: 0 0 auto; font-size: 0.78rem; }
+    .wave-del {
+      margin-left: auto;
+      border: 0;
+      background: none;
+      color: #d92d20;
+      cursor: pointer;
+      font-size: 0.85rem;
+      padding: 4px 6px;
+    }
+    .wave-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .chip-btn {
+      border: 1px solid #d0d5dd;
+      background: #fff;
+      border-radius: 7px;
+      padding: 5px 9px;
+      font-size: 0.72rem;
+      color: #344054;
+      cursor: pointer;
+    }
+    .gap-hint {
+      margin-top: 8px;
+      font-size: 0.72rem;
+      color: #b54708;
+      line-height: 1.4;
+    }
+    .price-line {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px dashed var(--line);
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.8rem;
+    }
+    .price-line strong { font-variant-numeric: tabular-nums; }
+
+    /* Variant B — modal */
+    .fake-screen {
+      position: relative;
+      min-height: 420px;
+    }
+    .dim {
+      position: absolute;
+      inset: 0;
+      background: rgba(16, 24, 40, 0.45);
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal {
+      width: min(100%, 380px);
+      background: #fff;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      box-shadow: 0 20px 50px rgba(16, 24, 40, 0.22);
+      overflow: hidden;
+    }
+    .modal header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line);
+    }
+    .modal header h3 {
+      margin: 0;
+      font-size: 1rem;
+    }
+    .modal header button {
+      border: 0;
+      background: none;
+      font-size: 1.25rem;
+      color: var(--muted);
+      cursor: pointer;
+      line-height: 1;
+    }
+    .modal-body { padding: 14px 16px 8px; }
+    .modal-body > p {
+      margin: 0 0 12px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .modal .wave-row { margin-bottom: 8px; }
+    .modal footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px 16px;
+    }
+    .btn {
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .btn.secondary {
+      background: #fff;
+      border-color: #d0d5dd;
+      color: #344054;
+    }
+    .btn.primary {
+      background: #12b76a;
+      color: #fff;
+    }
+    .btn.ghost {
+      background: none;
+      border: 0;
+      color: var(--muted);
+      font-weight: 500;
+      padding-left: 0;
+    }
+    .collapsed-hint {
+      margin-top: 8px;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+    .collapsed-hint em {
+      font-style: normal;
+      color: #b54708;
+      font-weight: 600;
+    }
+
+    @media (max-width: 900px) {
+      .stage { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="intro">
+      <h1>Kampanijos split — UI mockup</h1>
+      <p>
+        Du variantai skaičiuoklės dešinėje (setup panel). Envelope
+        <strong>2026-07-20 → 2026-08-20</strong>, dvi bangos su gap’u —
+        kaina skaičiuojama tik aktyvioms dienoms.
+      </p>
+      <div class="tabs" role="tablist">
+        <button type="button" class="active" data-tab="a" role="tab" aria-selected="true">1 · Bangos šalia Laikotarpis</button>
+        <button type="button" data-tab="b" role="tab" aria-selected="false">2 · Modalo bangos</button>
+      </div>
+    </div>
+
+    <!-- VARIANT A -->
+    <div class="panel active" id="panel-a" role="tabpanel">
+      <div class="stage">
+        <div class="stage-note">
+          <span class="badge">Variantas 1</span>
+          <h2>Bangos matosi iškart po Laikotarpis</h2>
+          <ul>
+            <li><strong>from / to</strong> = visas kampanijos rėmas (envelope)</li>
+            <li><strong>Suskaidyti</strong> atidaro bangų bloką (Hub stilius)</li>
+            <li>Gap’ai tarp bangų = neaktyvios dienos (matosi hint’e)</li>
+            <li>Išsaugant → <code>billingPeriods</code></li>
+          </ul>
+          <div class="pros">
+            <strong>Pliusai:</strong> aišku, kad kampanija ne ištisinė; lengva lyginti su Hub’u.<br />
+            <strong>Minusai:</strong> užima vietos setup panelyje.
+          </div>
+        </div>
+
+        <aside class="sidebar" aria-label="Skaičiuoklės setup mockup A">
+          <div class="sidebar-title">Planavimas · mockup</div>
+
+          <div class="field">
+            <span class="field-label">Klipo trukmė (s)</span>
+            <input class="iso" value="10" readonly style="width:100%" />
+          </div>
+
+          <div class="field">
+            <div class="period-head">
+              <span class="field-label" style="margin:0">Laikotarpis</span>
+              <button type="button" class="linkish" id="toggleWavesA">Suskaidyti</button>
+            </div>
+            <div class="period-row">
+              <input class="iso" value="2026-07-20" readonly />
+              <span class="arrow">→</span>
+              <input class="iso" value="2026-08-20" readonly />
+            </div>
+
+            <div class="waves" id="wavesA">
+              <div class="waves-top">
+                <div>
+                  <strong>Aktyvios bangos</strong>
+                  <span>Suma pagal aktyvias dienas · gap’ai nerodomi</span>
+                </div>
+                <button type="button" class="linkish muted" id="disableA">Išjungti</button>
+              </div>
+
+              <div class="wave-row">
+                <label>Nuo <input class="iso" value="2026-07-20" /></label>
+                <label>Iki <input class="iso" value="2026-07-31" /></label>
+                <button type="button" class="wave-del" aria-label="Šalinti">✕</button>
+              </div>
+              <div class="wave-row">
+                <label>Nuo <input class="iso" value="2026-08-10" /></label>
+                <label>Iki <input class="iso" value="2026-08-20" /></label>
+                <button type="button" class="wave-del" aria-label="Šalinti">✕</button>
+              </div>
+
+              <div class="wave-actions">
+                <button type="button" class="chip-btn">+ Pridėti bangą</button>
+                <button type="button" class="chip-btn">Visas envelope</button>
+              </div>
+              <p class="gap-hint">
+                Gap: <strong>2026-08-01 – 2026-08-09</strong> (9 d.) — neįskaičiuojama į kainą.
+              </p>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="field-label">Intensyvumas</span>
+            <div style="display:flex;gap:6px">
+              <button type="button" class="chip-btn">Max</button>
+              <button type="button" class="chip-btn" style="border-color:#8eb0ff;background:#f1f5ff">Medi</button>
+              <button type="button" class="chip-btn">Min</button>
+              <button type="button" class="chip-btn">Pikas</button>
+            </div>
+          </div>
+
+          <div class="price-line">
+            <span>Aktyvios dienos <strong>23</strong> / 32</span>
+            <strong>~ €1 840</strong>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- VARIANT B -->
+    <div class="panel" id="panel-b" role="tabpanel" hidden>
+      <div class="stage">
+        <div class="stage-note">
+          <span class="badge">Variantas 2</span>
+          <h2>Tas pats UI kaip ekrano laikotarpio modalas</h2>
+          <ul>
+            <li>Paspaudus <strong>Laikotarpis</strong> (arba „Suskaidyti“) — modalas</li>
+            <li>Kelios Nuo/Iki eilutės + Pridėti / Išvalyti / Išsaugoti</li>
+            <li>Sidebar’e lieka tik envelope + kompaktinis hint</li>
+          </ul>
+          <div class="pros">
+            <strong>Pliusai:</strong> mažiau vietos; pažįstamas pattern.<br />
+            <strong>Minusai:</strong> split’as slepiasi — lengviau pražiūrėti gap’us.
+          </div>
+        </div>
+
+        <div class="fake-screen">
+          <aside class="sidebar" aria-label="Skaičiuoklės setup mockup B">
+            <div class="sidebar-title">Planavimas · mockup</div>
+            <div class="field">
+              <span class="field-label">Klipo trukmė (s)</span>
+              <input class="iso" value="10" readonly style="width:100%" />
+            </div>
+            <div class="field">
+              <div class="period-head">
+                <button type="button" class="linkish" id="openModalB" style="font-size:0.78rem;font-weight:500;color:#344054">
+                  Laikotarpis
+                </button>
+                <button type="button" class="linkish" id="openModalB2">Suskaidyti</button>
+              </div>
+              <div class="period-row">
+                <input class="iso" value="2026-07-20" readonly />
+                <span class="arrow">→</span>
+                <input class="iso" value="2026-08-20" readonly />
+              </div>
+              <p class="collapsed-hint">
+                Split ON · 2 bangos · gap <em>9 d.</em> · aktyvios <strong>23</strong> d.
+              </p>
+            </div>
+            <div class="field">
+              <span class="field-label">Intensyvumas</span>
+              <div style="display:flex;gap:6px">
+                <button type="button" class="chip-btn">Max</button>
+                <button type="button" class="chip-btn" style="border-color:#8eb0ff;background:#f1f5ff">Medi</button>
+                <button type="button" class="chip-btn">Min</button>
+                <button type="button" class="chip-btn">Pikas</button>
+              </div>
+            </div>
+            <div class="price-line">
+              <span>Aktyvios dienos <strong>23</strong> / 32</span>
+              <strong>~ €1 840</strong>
+            </div>
+          </aside>
+
+          <div class="dim" id="modalB" hidden>
+            <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalBTitle">
+              <header>
+                <h3 id="modalBTitle">Aktyvios bangos</h3>
+                <button type="button" id="closeModalB" aria-label="Uždaryti">×</button>
+              </header>
+              <div class="modal-body">
+                <p>
+                  Envelope: 2026-07-20 – 2026-08-20. Gap’ai tarp bangų
+                  neįskaičiuojami į kainą.
+                </p>
+                <div class="wave-row">
+                  <label>Nuo <input class="iso" value="2026-07-20" /></label>
+                  <label>Iki <input class="iso" value="2026-07-31" /></label>
+                  <button type="button" class="wave-del">✕</button>
+                </div>
+                <div class="wave-row">
+                  <label>Nuo <input class="iso" value="2026-08-10" /></label>
+                  <label>Iki <input class="iso" value="2026-08-20" /></label>
+                  <button type="button" class="wave-del">✕</button>
+                </div>
+                <button type="button" class="chip-btn" style="margin-bottom:8px">+ Pridėti bangą</button>
+                <p class="gap-hint" style="margin:0">
+                  Gap: <strong>2026-08-01 – 2026-08-09</strong> (9 d.)
+                </p>
+              </div>
+              <footer>
+                <button type="button" class="btn ghost" id="clearModalB">Išvalyti</button>
+                <div style="display:flex;gap:8px">
+                  <button type="button" class="btn secondary" id="cancelModalB">Atšaukti</button>
+                  <button type="button" class="btn primary" id="saveModalB">Išsaugoti</button>
+                </div>
+              </footer>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tabs = document.querySelectorAll(".tabs button");
+    const panelA = document.getElementById("panel-a");
+    const panelB = document.getElementById("panel-b");
+
+    tabs.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        tabs.forEach((b) => {
+          b.classList.toggle("active", b === btn);
+          b.setAttribute("aria-selected", b === btn ? "true" : "false");
+        });
+        const isA = btn.dataset.tab === "a";
+        panelA.classList.toggle("active", isA);
+        panelB.classList.toggle("active", !isA);
+        panelA.hidden = !isA;
+        panelB.hidden = isA;
+      });
+    });
+
+    const wavesA = document.getElementById("wavesA");
+    document.getElementById("toggleWavesA").addEventListener("click", () => {
+      wavesA.hidden = !wavesA.hidden;
+    });
+    document.getElementById("disableA").addEventListener("click", () => {
+      wavesA.hidden = true;
+    });
+
+    const modalB = document.getElementById("modalB");
+    const openB = () => { modalB.hidden = false; };
+    const closeB = () => { modalB.hidden = true; };
+    document.getElementById("openModalB").addEventListener("click", openB);
+    document.getElementById("openModalB2").addEventListener("click", openB);
+    document.getElementById("closeModalB").addEventListener("click", closeB);
+    document.getElementById("cancelModalB").addEventListener("click", closeB);
+    document.getElementById("saveModalB").addEventListener("click", closeB);
+    document.getElementById("clearModalB").addEventListener("click", () => {
+      alert("Mock: išvalytų bangas (grįžtų į ištisinį envelope).");
+    });
+    modalB.addEventListener("click", (e) => {
+      if (e.target === modalB) closeB();
+    });
+  </script>
+</body>
+</html>

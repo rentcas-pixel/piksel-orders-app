@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo, type ReactNode } from 'react';
 import {
   XMarkIcon,
   ClipboardDocumentIcon,
@@ -15,16 +15,15 @@ import {
   CalendarDaysIcon,
   ChartBarIcon,
   FilmIcon,
+  PhotoIcon,
+  CheckIcon,
+  ClockIcon,
 } from '@heroicons/react/24/outline';
 import {
   downloadReklamosPlanas,
   downloadReklamosPlanasCombined,
 } from '@/lib/export-reklamos-planas';
 import { OrderAtaskaitaModal } from '@/components/OrderAtaskaitaModal';
-import {
-  toCampaignOrderInput,
-  toCampaignScreen,
-} from '@/lib/reklamos-planas-data';
 import Image from 'next/image';
 import { Order, Comment, Reminder, FileAttachment } from '@/types';
 import { usePlaySandboxEnabled } from '@/hooks/usePlaySandboxEnabled';
@@ -32,8 +31,17 @@ import { PocketBaseService } from '@/lib/pocketbase';
 import { SupabaseService } from '@/lib/supabase-service';
 import { formatDateInputValue, parseDateOnlyLocal } from '@/lib/date-utils';
 import { isMultiMonthOrder } from '@/lib/invoice-utils';
-import { validateBillingPeriods } from '@/lib/order-billing-periods';
+import {
+  billingPeriodsFromOrder,
+  firstCampaignWaves,
+  getBillableMonthlyDistribution,
+  countBillableDays,
+  hasActiveBillingPeriods,
+  sortBillingPeriods,
+  validateBillingPeriods,
+} from '@/lib/order-billing-periods';
 import { resolveOrderPrice } from '@/lib/order-price';
+import { OrderNumber } from '@/components/OrderNumber';
 import { OrderBillingPeriodsSection } from '@/components/OrderBillingPeriodsSection';
 import { OrderBillingPeriodsReadOnly } from '@/components/OrderBillingPeriodsReadOnly';
 import { OrderSpecPriceSection } from '@/components/OrderSpecPriceSection';
@@ -52,6 +60,7 @@ import {
   loadCampaignExportData,
   type CityOtsRow,
 } from '@/lib/agency-orders';
+import { playExportPartnersFromPlan } from '@/lib/play-cloud-export';
 import {
   modalBtnDanger,
   modalBtnInline,
@@ -60,11 +69,11 @@ import {
 } from '@/lib/portal-ui';
 import { StatusIconButton } from '@/components/StatusIconButton';
 import { OrderClipsPanel } from '@/components/OrderClipsPanel';
+import { OrderMediaCheckModal } from '@/components/OrderMediaCheckModal';
 import { useOrderScreenAlerts } from '@/hooks/useOrderScreenAlerts';
 import {
   deleteTestOrder,
   getTestOrder,
-  hydrateTestOrderFromPlayCampaign,
   isTestOrder,
   upsertTestOrder,
   type TestOrder,
@@ -74,8 +83,38 @@ import { LivePublishStatus } from '@/components/LivePublishStatus';
 import { fetchMonitoring } from '@/lib/player-devices';
 import { orderLiveSeenOnPlayer } from '@/lib/screen-clip-alert';
 import { unpublishOrderFromPlayer } from '@/lib/player-bridge';
+import { syncLiveBarters } from '@/lib/barter-sync';
 import { setPlayPublicPlanLock } from '@/lib/play-public-plan-lock';
 import { resolvePlanChangedAt } from '@/lib/plan-changed-at';
+import { HubOriginMark } from '@/components/HubOriginMark';
+import { LiveNotPressedAlertMark } from '@/components/LiveNotPressedAlertMark';
+import { isOrderCampaignEnded } from '@/lib/app-piksel-match';
+import { orderUsesManualMediaMark } from '@/lib/order-clips';
+import {
+  operatorMediaFlag,
+  playOrderSkipsLiveAlert,
+  shouldAlertApprovedMediaWithoutLive,
+} from '@/lib/play-operator-flags';
+import { isHubImportedOrder } from '@/lib/hub-play-import';
+import { isPlayNativeOrderId } from '@/lib/play-invoice';
+import { buildClientCampaignShareUrl } from '@/lib/go-campaign-paths';
+import { shouldSkipPartnerPlanSend } from '@/lib/partner-contacts';
+import {
+  ActivePeriodsSummary,
+  CampaignTimePill,
+  ChecklistRow,
+  MonthInvoicesSection,
+  NotesTabs,
+  OrderStatusPill,
+  OrderSumField,
+  campaignDays,
+  checklistBtn,
+  checklistBtnPrimary,
+  daysUntilStart,
+  formatEur,
+  type ChecklistState,
+  type MonthInvoiceRow,
+} from '@/components/OrderModalParts';
 
 interface EditOrderModalProps {
   order: Order | null;
@@ -86,6 +125,19 @@ interface EditOrderModalProps {
   variant?: 'internal' | 'agency';
   billingMonth?: string;
   billingYear?: string;
+}
+
+function activeDaysWord(count: number): string {
+  const lastTwo = count % 100;
+  const last = count % 10;
+  if (last === 0 || (lastTwo >= 10 && lastTwo <= 20)) return 'aktyvių d.';
+  return last === 1 ? 'aktyvi d.' : 'aktyvios d.';
+}
+
+function billingPeriodsSignature(periods: OrderBillingPeriod[]): string {
+  return JSON.stringify(
+    sortBillingPeriods(periods).map((period) => [period.active_from, period.active_to])
+  );
 }
 
 function calculatorEditHref(orderId: string, isLocalTest: boolean, playSandbox: boolean): string {
@@ -108,26 +160,86 @@ type OrderExportPartner = {
 function LiveStatusBadge({
   alerts,
   className,
+  label = 'Live',
+  pulse = false,
+  title: titleOverride,
+  onClick,
 }: {
   alerts: { name: string; alert: { label: string; title: string } }[];
   className: string;
+  label?: string;
+  pulse?: boolean;
+  title?: string;
+  onClick?: () => void;
 }) {
   const hasAlert = alerts.length > 0;
   const title = hasAlert
     ? alerts.map((item) => `${item.name}: ${item.alert.label}`).join('\n')
-    : 'Transliacija aktyvi Piksel ekranuose';
-  return (
-    <span className={className} title={title}>
+    : titleOverride || 'Transliacija aktyvi Piksel ekranuose';
+  const content = (
+    <>
       {hasAlert ? (
         <span className="animate-pulse" aria-hidden>
           ⚠️
         </span>
       ) : (
-        <span className="h-1.5 w-1.5 rounded-full bg-white" aria-hidden />
+        <span
+          className={`h-1.5 w-1.5 rounded-full bg-current ${pulse ? 'animate-pulse' : ''}`}
+          aria-hidden
+        />
       )}
-      Live
+      {label}
+    </>
+  );
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={`${className} cursor-pointer hover:opacity-90`}
+        title={hasAlert ? `${title}\n\nAtidaryti klipus` : title}
+      >
+        {content}
+      </button>
+    );
+  }
+  return (
+    <span className={className} title={title}>
+      {content}
     </span>
   );
+}
+
+/** Partnerių sąrašas pagal užsakymą – kad pakartotinai atidarius panelė nešokinėtų. */
+const exportPartnersCache = new Map<string, OrderExportPartner[]>();
+
+/** Formos pradinės reikšmės iš užsakymo – kad pirmas piešimas nebūtų tuščias. */
+function formDataFromOrder(order: Order | null): Partial<Order> {
+  if (!order) return {};
+  return {
+    client: order.client,
+    agency: order.agency,
+    invoice_id: order.invoice_id,
+    from: order.from,
+    to: order.to,
+    final_price: resolveOrderPrice(order) || 0,
+    approved: order.approved,
+    media_received: order.media_received,
+    viaduct: order.viaduct,
+  };
+}
+
+function formatSentPackageTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('lt-LT', {
+    timeZone: 'Europe/Vilnius',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export function EditOrderModal({
@@ -144,6 +256,9 @@ export function EditOrderModal({
   const isLocalTest = isTestOrder(order);
   const playSandbox = usePlaySandboxEnabled();
   const exportScreenIdsKey = [...new Set(order?.screens?.filter(Boolean) || [])].join(',');
+  const planOwnerKey = (order?.details?.plan?.screenRows || [])
+    .map((row) => `${row.catalogId || ''}:${row.owner || ''}`)
+    .join('|');
   const billingContext = useMemo(
     (): BillingMonthContext | null => resolveBillingContext(billingMonth, billingYear),
     [billingMonth, billingYear]
@@ -156,7 +271,7 @@ export function EditOrderModal({
   const readOnlyFieldClass = isAgency
     ? 'read-only:opacity-100 read-only:cursor-default disabled:opacity-100'
     : '';
-  const [formData, setFormData] = useState<Partial<Order>>({});
+  const [formData, setFormData] = useState<Partial<Order>>(() => formDataFromOrder(order));
   const [invoiceStatus, setInvoiceStatus] = useState({ invoice_issued: false, invoice_sent: false });
   const [comments, setComments] = useState<Comment[]>([]);
   const [reminders, setReminders] = useState<Reminder[]>([]);
@@ -173,30 +288,58 @@ export function EditOrderModal({
   const [modalSection, setModalSection] = useState<'details' | 'clips'>('details');
   const [liveState, setLiveState] = useState<OrderLiveState>({ status: 'idle' });
   const [liveOpenNotice, setLiveOpenNotice] = useState('');
-  const liveScreenAlerts = useOrderScreenAlerts(
+  const {
+    alerts: liveScreenAlerts,
+    checked: screenAlertsChecked,
+    screenTotal: planScreenTotal,
+  } = useOrderScreenAlerts(
     isOpen ? order : null,
     liveState.status === 'live',
     liveState.screenNames
   );
-  const [exportPartners, setExportPartners] = useState<OrderExportPartner[]>([]);
-  const [exportPartnersLoading, setExportPartnersLoading] = useState(false);
+  const [exportPartners, setExportPartners] = useState<OrderExportPartner[]>(
+    () => (order ? exportPartnersCache.get(order.id) ?? [] : [])
+  );
+  const [exportPartnersLoading, setExportPartnersLoading] = useState(
+    () => !!order && !isAgency && !exportPartnersCache.has(order.id)
+  );
+  const [catalogManualMedia, setCatalogManualMedia] = useState<boolean | null>(null);
   const [exportingPartnerId, setExportingPartnerId] = useState<string | null>(null);
   const [exportingCombined, setExportingCombined] = useState(false);
   const [sendingPartnerPlans, setSendingPartnerPlans] = useState(false);
   const [clipsUrl, setClipsUrl] = useState('');
+  const [clientShareUrl, setClientShareUrl] = useState('');
+  const [clientLinkCopied, setClientLinkCopied] = useState(false);
+  const [clientLinkFlash, setClientLinkFlash] = useState(0);
   const [deliveryNote, setDeliveryNote] = useState('');
+  const [partnerPackageSentAt, setPartnerPackageSentAt] = useState('');
+  const partnerPackageLoadedFor = useRef('');
   const [partnerDeliveryById, setPartnerDeliveryById] = useState<
     Record<string, { plan?: { sent: boolean; confirmed: boolean }; clips?: { sent: boolean; confirmed: boolean } }>
   >({});
   const [exportError, setExportError] = useState<string | null>(null);
   const [ataskaitaOpen, setAtaskaitaOpen] = useState(false);
+  const [mediaCheckOpen, setMediaCheckOpen] = useState(false);
   const [cityOtsRows, setCityOtsRows] = useState<CityOtsRow[]>([]);
   const [otsLoading, setOtsLoading] = useState(false);
   const [customBillingPeriodsEnabled, setCustomBillingPeriodsEnabled] = useState(false);
   const [billingPeriods, setBillingPeriods] = useState<OrderBillingPeriod[]>([]);
   const [billingPeriodsPanelOpen, setBillingPeriodsPanelOpen] = useState(false);
+  /** Paskutinė DB būsena – saugom tik pasikeitus. */
+  const billingPeriodsSavedRef = useRef('[]');
   const [isSpecOrder, setIsSpecOrder] = useState(false);
   const [specOrderPanelOpen, setSpecOrderPanelOpen] = useState(false);
+  const [monthStatuses, setMonthStatuses] = useState<
+    Record<string, { issued: boolean; sent: boolean }>
+  >({});
+  const [monthStatusesLoading, setMonthStatusesLoading] = useState(false);
+  /** Kuriems duomenims jau atėjo atsakymas (pagal užsakymo ID / mėnesių raktą). */
+  const [monthStatusesFor, setMonthStatusesFor] = useState('');
+  const [liveReadyFor, setLiveReadyFor] = useState<string | null>(null);
+  const [invoiceReadyFor, setInvoiceReadyFor] = useState<string | null>(null);
+  const [deliveryReadyFor, setDeliveryReadyFor] = useState<string | null>(null);
+  const partnerSectionRef = useRef<HTMLDivElement>(null);
+  const clipsUrlInputRef = useRef<HTMLInputElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const openedOrderIdRef = useRef<string | null>(null);
   const liveContentKeyRef = useRef<string | null>(null);
@@ -206,6 +349,7 @@ export function EditOrderModal({
   const [liveClipStamp, setLiveClipStamp] = useState('');
   const [liveClipFacts, setLiveClipFacts] = useState<LiveClipFact[]>([]);
   const [liveRemovals, setLiveRemovals] = useState<LiveClipRemoval[]>([]);
+  const [liveClipsReady, setLiveClipsReady] = useState(false);
   const [liveReceipt, setLiveReceipt] = useState<{ server: boolean; player: boolean } | null>(
     null
   );
@@ -213,6 +357,29 @@ export function EditOrderModal({
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const deleteConfirmRef = useRef<HTMLDivElement>(null);
+  const [liveUiOrderId, setLiveUiOrderId] = useState<string | null>(order?.id ?? null);
+  if ((order?.id ?? null) !== liveUiOrderId) {
+    setLiveUiOrderId(order?.id ?? null);
+    setFormData(formDataFromOrder(order));
+    setLiveReadyFor(null);
+    setInvoiceReadyFor(null);
+    setDeliveryReadyFor(null);
+    setMonthStatusesFor('');
+    const cachedPartners = order ? exportPartnersCache.get(order.id) : undefined;
+    setExportPartners(cachedPartners ?? []);
+    setExportPartnersLoading(!!order && !isAgency && !cachedPartners);
+    setLiveClipsReady(false);
+    setLiveState({ status: 'idle' });
+    setLiveOpenNotice('');
+    setLiveDirty(false);
+    setLiveClipStamp('');
+    setLiveClipFacts([]);
+    setLiveRemovals([]);
+    setLiveReceipt(null);
+    setLiveUpdating(false);
+    liveContentKeyRef.current = null;
+    skipLiveDirtyRef.current = false;
+  }
 
   const scheduleOrder = useMemo((): Order | null => {
     if (!order) return null;
@@ -259,8 +426,50 @@ export function EditOrderModal({
       planChangedAt: order.details?.planChangedAt,
       clips: liveClipFacts,
       removals: liveRemovals,
+      clipsReady: liveClipsReady,
     });
-  }, [isOpen, order, liveViewOrder, liveState, liveClipStamp, liveClipFacts, liveRemovals]);
+  }, [
+    isOpen,
+    order,
+    liveViewOrder,
+    liveState,
+    liveClipStamp,
+    liveClipFacts,
+    liveRemovals,
+    liveClipsReady,
+  ]);
+
+  const remoteLiveAt = order?.details?.live?.publishedAt || '';
+  const remoteLiveStatus = order?.details?.live?.status || '';
+  useEffect(() => {
+    if (!isOpen || !order || liveUpdating) return;
+    const incoming = getOrderLiveState(order);
+    const prevAt = Date.parse(String(liveState.publishedAt || ''));
+    const nextAt = Date.parse(String(incoming.publishedAt || ''));
+    const newerLive =
+      incoming.status === 'live' &&
+      Number.isFinite(nextAt) &&
+      (!Number.isFinite(prevAt) || nextAt > prevAt);
+    const stoppedLive = liveState.status === 'live' && incoming.status !== 'live';
+    if (!newerLive && !stoppedLive) return;
+    if (
+      newerLive &&
+      incoming.publishedContentKey &&
+      incoming.publishedContentKey === liveContentKey
+    ) {
+      skipLiveDirtyRef.current = true;
+    }
+    setLiveState(incoming);
+  }, [
+    isOpen,
+    order,
+    liveUpdating,
+    remoteLiveAt,
+    remoteLiveStatus,
+    liveState.publishedAt,
+    liveState.status,
+    liveContentKey,
+  ]);
 
   useEffect(() => {
     if (!isOpen || liveState.status !== 'live') {
@@ -329,9 +538,9 @@ export function EditOrderModal({
     if (!isOpen) return;
     [
       '/skaiciuokle/styles.css?v=20260921-softg',
-      '/skaiciuokle/plan-paint.js?v=20260921-1',
-      '/skaiciuokle/app.js?v=20260925-planat',
-      '/skaiciuokle/screen-catalog.js?v=20260721-photos',
+      '/skaiciuokle/plan-paint.js?v=20261022-zirmunai',
+      '/skaiciuokle/app.js?v=20261022-zirmunai',
+      '/skaiciuokle/screen-catalog.js?v=20261102-nauji',
     ].forEach((href) => {
       if (document.querySelector(`link[rel="prefetch"][href="${href}"]`)) return;
       const link = document.createElement('link');
@@ -345,30 +554,48 @@ export function EditOrderModal({
     if (!isOpen || !order) {
       openedOrderIdRef.current = null;
       setLiveOpenNotice('');
+      setModalSection('details');
       return;
     }
 
     const orderId = order.id;
     openedOrderIdRef.current = orderId;
+    // Tabą resetinam čia, ne po cloud fetch — kitaip Klipai numeta atgal, jei spaudi kol kraunasi.
+    setModalSection('details');
 
     let cancelled = false;
 
     const loadOrderForm = async () => {
-      const specPrice = await SupabaseService.getOrderSpecPrice(orderId);
+      let specPrice = await SupabaseService.getOrderSpecPrice(orderId);
       if (cancelled) return;
 
       let latest = order;
       if (isTestOrder(order)) {
-        latest = (await hydrateTestOrderFromPlayCampaign(orderId)) || getTestOrder(orderId) || order;
-      } else if (playSandbox) {
         try {
-          latest = await PocketBaseService.getOrder(orderId);
+          const response = await fetch(
+            `/api/play-cloud/orders/${encodeURIComponent(orderId)}`,
+            { credentials: 'same-origin', cache: 'no-store' }
+          );
+          if (response.ok) {
+            const cloud = (await response.json()) as Order;
+            if (cloud?.id) latest = cloud;
+          }
         } catch {
           latest = order;
         }
       }
       if (cancelled) return;
       if (latest !== order) onOrderUpdated?.(latest);
+      // Play'aus hub kopija (test-hub-…) rankinės kainos neturi – imam hub užsakymo spec. kainą.
+      const hubOrderId = String(latest.details?.hubOrderId || '').trim();
+      if ((specPrice == null || specPrice <= 0) && hubOrderId && hubOrderId !== orderId) {
+        try {
+          specPrice = await SupabaseService.getOrderSpecPrice(hubOrderId);
+        } catch {
+          specPrice = null;
+        }
+        if (cancelled) return;
+      }
       const hasSpecPrice = specPrice != null && specPrice > 0;
       setIsSpecOrder(hasSpecPrice);
       setSpecOrderPanelOpen(hasSpecPrice);
@@ -379,12 +606,11 @@ export function EditOrderModal({
         invoice_id: latest.invoice_id,
         from: latest.from,
         to: latest.to,
-        final_price: hasSpecPrice ? specPrice : resolveOrderPrice(latest) || 0,
+        final_price: hasSpecPrice ? Number(specPrice) : resolveOrderPrice(latest) || 0,
         approved: latest.approved,
         media_received: latest.media_received,
         viaduct: latest.viaduct,
       });
-      setModalSection('details');
       setLiveState({ status: 'idle' });
       setLiveOpenNotice('');
       let reconciled = getOrderLiveState(latest);
@@ -409,24 +635,43 @@ export function EditOrderModal({
       }
     };
 
-    void loadOrderForm();
+    void loadOrderForm().finally(() => {
+      if (!cancelled) setLiveReadyFor(orderId);
+    });
+    if (!isTestOrder(order) && !playSandbox) {
+      void (async () => {
+        try {
+          const quoteData =
+            (await PocketBaseService.getQuoteByOrderId(orderId)) ??
+            (await PocketBaseService.getQuoteByOrderId(order.invoice_id));
+          if (!cancelled) setQuote(quoteData);
+        } catch {
+          if (!cancelled) setQuote(null);
+        }
+      })();
+    } else if (!cancelled) {
+      setQuote(null);
+    }
+    billingPeriodsSavedRef.current = '[]';
+    setBillingPeriods([]);
+    setCustomBillingPeriodsEnabled(false);
+    setBillingPeriodsPanelOpen(false);
     void (async () => {
       try {
-        const quoteData =
-          (await PocketBaseService.getQuoteByOrderId(orderId)) ??
-          (await PocketBaseService.getQuoteByOrderId(order.invoice_id));
-        if (!cancelled) setQuote(quoteData);
-      } catch {
-        if (!cancelled) setQuote(null);
+        let entries = await SupabaseService.getOrderBillingPeriod(orderId);
+        if (!cancelled) billingPeriodsSavedRef.current = billingPeriodsSignature(entries);
+        // Play'aus hub kopija (test-hub-…) savo periodų dar neturi – paimam hub užsakymo periodus.
+        const hubOrderId = String(order.details?.hubOrderId || '').trim();
+        if (entries.length === 0 && hubOrderId && hubOrderId !== orderId) {
+          entries = await SupabaseService.getOrderBillingPeriod(hubOrderId);
+        }
+        if (cancelled) return;
+        setBillingPeriods(entries);
+        setCustomBillingPeriodsEnabled(entries.length > 0);
+      } catch (error) {
+        console.error('Failed to load billing periods:', error);
       }
     })();
-    void SupabaseService.getOrderBillingPeriod(orderId).then((entries) => {
-      if (cancelled) return;
-      setBillingPeriods(entries);
-      const hasCustomPeriods = entries.length > 0;
-      setCustomBillingPeriodsEnabled(hasCustomPeriods);
-      setBillingPeriodsPanelOpen(hasCustomPeriods);
-    });
 
     return () => {
       cancelled = true;
@@ -469,7 +714,7 @@ export function EditOrderModal({
   }, [isOpen, order, isSpecOrder]);
 
   useEffect(() => {
-    if (!order || !isOpen || isAgency || isSpecOrder || isTestOrder(order)) return;
+    if (!order || !isOpen || isAgency || isSpecOrder || isTestOrder(order) || playSandbox) return;
 
     let cancelled = false;
     void PocketBaseService.syncOrderPriceIfNeeded(order).then((synced) => {
@@ -483,28 +728,50 @@ export function EditOrderModal({
     return () => {
       cancelled = true;
     };
-  }, [order, isOpen, isAgency, isSpecOrder, onOrderUpdated]);
+  }, [order, isOpen, isAgency, isSpecOrder, onOrderUpdated, playSandbox]);
 
   useEffect(() => {
     if (!isOpen || !order || isAgency) {
       setExportPartners([]);
+      setExportPartnersLoading(false);
+      setCatalogManualMedia(null);
       return;
     }
 
     let cancelled = false;
+    setCatalogManualMedia(null);
 
     const loadExportPartners = async () => {
       const hadPartners = exportPartners.length > 0;
       if (!hadPartners) setExportPartnersLoading(true);
       try {
         let screenIds = [...new Set(order.screens?.filter(Boolean) || [])];
-        if (screenIds.length === 0 && !isLocalTest) {
+        const planRows = order.details?.plan?.screenRows || [];
+        if (screenIds.length === 0 && planRows.length === 0 && !isLocalTest && !playSandbox) {
           const fullOrder = await PocketBaseService.getOrder(order.id);
           screenIds = [...new Set(fullOrder.screens?.filter(Boolean) || [])];
         }
 
-        if (screenIds.length === 0) {
-          if (!cancelled) setExportPartners([]);
+        if (screenIds.length === 0 && planRows.length === 0) {
+          if (!cancelled) {
+            setExportPartners([]);
+            setCatalogManualMedia(false);
+          }
+          return;
+        }
+
+        if (isLocalTest || playSandbox) {
+          const response = await fetch('/api/play-screen-catalog', { cache: 'no-store' });
+          const catalog = response.ok ? await response.json() : [];
+          const catalogRows = Array.isArray(catalog) ? catalog : [];
+          const list = playExportPartnersFromPlan(screenIds, planRows, catalogRows);
+          if (!cancelled) {
+            setExportPartners(list);
+            exportPartnersCache.set(order.id, list);
+            setCatalogManualMedia(
+              playSandbox && orderUsesManualMediaMark(screenIds, planRows, catalogRows)
+            );
+          }
           return;
         }
 
@@ -534,9 +801,16 @@ export function EditOrderModal({
         }
 
         list.sort((a, b) => a.name.localeCompare(b.name, 'lt'));
-        if (!cancelled) setExportPartners(list);
+        if (!cancelled) {
+          setExportPartners(list);
+            exportPartnersCache.set(order.id, list);
+          setCatalogManualMedia(null);
+        }
       } catch {
-        if (!cancelled) setExportPartners([]);
+        if (!cancelled) {
+          setExportPartners([]);
+          setCatalogManualMedia(null);
+        }
       } finally {
         if (!cancelled) setExportPartnersLoading(false);
       }
@@ -546,7 +820,7 @@ export function EditOrderModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, isAgency, order?.id, exportScreenIdsKey, isLocalTest]);
+  }, [isOpen, isAgency, order?.id, exportScreenIdsKey, planOwnerKey, isLocalTest, playSandbox]);
 
   useEffect(() => {
     if (!isOpen || !order || !isAgency) {
@@ -603,6 +877,8 @@ export function EditOrderModal({
         invoice_issued: readInvoiceStatusField(order, null, 'invoice_issued'),
         invoice_sent: false,
       });
+    } finally {
+      setInvoiceReadyFor(order.id);
     }
   }, [order, billingContext]);
 
@@ -661,7 +937,7 @@ export function EditOrderModal({
       const res = await fetch(
         `/api/partner-plans/status?orderId=${encodeURIComponent(orderId)}`
       );
-      if (!res.ok) return;
+      if (!res.ok) return null;
       const data = (await res.json()) as {
         statuses?: Array<{
           partnerId: string;
@@ -669,6 +945,7 @@ export function EditOrderModal({
           confirmed: boolean;
           stage: string;
         }>;
+        sentPackage?: { clipUrl?: string; note?: string; sentAt?: string } | null;
       };
       const map: Record<
         string,
@@ -687,8 +964,9 @@ export function EditOrderModal({
         map[row.partnerId] = current;
       }
       setPartnerDeliveryById(map);
+      return data.sentPackage ?? null;
     } catch {
-      // ignore
+      return null;
     }
   }, []);
 
@@ -697,12 +975,27 @@ export function EditOrderModal({
       setPartnerDeliveryById({});
       return;
     }
-    void loadPartnerDeliveryStatuses(order.id);
-    const timer = window.setInterval(() => {
-      void loadPartnerDeliveryStatuses(order.id);
-    }, 8000);
-    return () => window.clearInterval(timer);
-  }, [isOpen, order, isAgency, loadPartnerDeliveryStatuses]);
+    const orderId = order.id;
+    let cancel = false;
+    const pull = () => {
+      void loadPartnerDeliveryStatuses(orderId).then((sent) => {
+        if (cancel) return;
+        setDeliveryReadyFor(orderId);
+        if (!sent?.clipUrl) return;
+        if (partnerPackageLoadedFor.current === orderId) return;
+        partnerPackageLoadedFor.current = orderId;
+        setClipsUrl((current) => (current.trim() ? current : sent.clipUrl || ''));
+        setDeliveryNote((current) => (current.trim() ? current : sent.note || ''));
+        setPartnerPackageSentAt((current) => current || sent.sentAt || '');
+      });
+    };
+    pull();
+    const timer = window.setInterval(pull, 30_000);
+    return () => {
+      cancel = true;
+      window.clearInterval(timer);
+    };
+  }, [isOpen, order?.id, isAgency, loadPartnerDeliveryStatuses]);
 
   useEffect(() => {
     if (order && isOpen) {
@@ -740,6 +1033,8 @@ export function EditOrderModal({
   useEffect(() => {
     setClipsUrl('');
     setDeliveryNote('');
+    setPartnerPackageSentAt('');
+    partnerPackageLoadedFor.current = '';
   }, [order?.id]);
 
   useEffect(() => {
@@ -750,10 +1045,15 @@ export function EditOrderModal({
     if (!isOpen) return;
     const handler = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      if (document.querySelector('[data-nested-dialog="true"]')) return;
       event.preventDefault();
       event.stopPropagation();
       if (deleteConfirmOpen) {
         setDeleteConfirmOpen(false);
+        return;
+      }
+      if (mediaCheckOpen) {
+        setMediaCheckOpen(false);
         return;
       }
       if (ataskaitaOpen) {
@@ -764,17 +1064,48 @@ export function EditOrderModal({
     };
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
-  }, [isOpen, onClose, ataskaitaOpen, deleteConfirmOpen]);
+  }, [isOpen, onClose, ataskaitaOpen, deleteConfirmOpen, mediaCheckOpen]);
 
   const handleInputChange = (field: keyof Order, value: string | number | boolean) => {
     setFormData(prev => ({
       ...prev,
       [field]: value
     }));
-    if (field === 'client' && isLocalTest && order) {
-      const fresh = getTestOrder(order.id) || (order as TestOrder);
-      upsertTestOrder({ ...fresh, client: String(value) });
+    if (!isLocalTest || !order) return;
+    if (field !== 'client' && field !== 'from' && field !== 'to') return;
+    const fresh = getTestOrder(order.id) || (order as TestOrder);
+    if (field === 'client') {
+      const client = String(value);
+      if (client === fresh.client) return;
+      upsertTestOrder({ ...fresh, client });
+      return;
     }
+    const date = String(value);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    if (date === String(fresh[field] || '')) return;
+    const next = { ...fresh, [field]: date };
+    const planChangedAt = resolvePlanChangedAt(fresh, next, new Date().toISOString());
+    upsertTestOrder({
+      ...next,
+      details: {
+        ...(fresh.details || {}),
+        ...(planChangedAt ? { planChangedAt } : {}),
+        isTest: true,
+      },
+    });
+  };
+
+  const handleToggleManualMedia = () => {
+    if (!order || isAgency) return;
+    const next = !formData.media_received;
+    handleInputChange('media_received', next);
+    if (!isLocalTest) return;
+    const fresh = getTestOrder(order.id) || (order as TestOrder);
+    const saved = upsertTestOrder({
+      ...fresh,
+      media_received: next,
+    });
+    onOrderUpdated?.(saved);
   };
 
   const handleUpdateLive = async () => {
@@ -808,7 +1139,7 @@ export function EditOrderModal({
         });
       }
     } catch (err) {
-      window.alert(err instanceof Error ? err.message : 'Nepavyko atnaujinti Live.');
+      window.alert(err instanceof Error ? err.message : 'Nepavyko atnaujinti ekranuose.');
     } finally {
       setLiveUpdating(false);
     }
@@ -862,7 +1193,7 @@ export function EditOrderModal({
         handleInputChange('approved', true);
         setLiveState(previousLive);
         window.alert(
-          err instanceof Error ? err.message : 'Nepavyko nuimti Live — patvirtinimas paliktas.'
+          err instanceof Error ? err.message : 'Nepavyko nuimti nuo ekranų — patvirtinimas paliktas.'
         );
       } finally {
         setApprovalBusy(false);
@@ -922,7 +1253,10 @@ export function EditOrderModal({
           typeof formData.approved === 'boolean' ? formData.approved : fresh.approved;
         const nextLive: OrderLiveState =
           nextApproved && liveState.status === 'live' ? liveState : { status: 'idle' };
-        if (!nextApproved && (fresh.details?.live?.status === 'live' || liveState.status === 'live')) {
+        const tookDown =
+          !nextApproved &&
+          (fresh.details?.live?.status === 'live' || liveState.status === 'live');
+        if (tookDown) {
           await unpublishOrderFromPlayer(order.id);
         }
         const nextFrom = String(formData.from ?? fresh.from);
@@ -967,10 +1301,32 @@ export function EditOrderModal({
               formData.details?.clockOverlay ?? fresh.details?.clockOverlay,
           },
         });
+        if (!isAgency) {
+          const nextPeriods = customBillingPeriodsEnabled ? billingPeriods : [];
+          const signature = billingPeriodsSignature(nextPeriods);
+          if (signature !== billingPeriodsSavedRef.current) {
+            try {
+              await SupabaseService.replaceOrderBillingPeriods(order.id, nextPeriods);
+              billingPeriodsSavedRef.current = signature;
+            } catch (periodError) {
+              console.error('Failed to save billing periods:', periodError);
+              alert('Nepavyko išsaugoti aktyvių periodų.');
+            }
+          }
+        }
         onOrderUpdated?.(saved);
+        if (tookDown || (saved.details?.barter && saved.details.live?.status === 'live')) {
+          try {
+            await syncLiveBarters();
+          } catch (error) {
+            alert(error instanceof Error ? error.message : 'Barterio valandų atnaujinti nepavyko.');
+          }
+        }
         onClose();
         return;
       }
+
+      if (playSandbox) return;
 
       const nextApproved =
         typeof formData.approved === 'boolean' ? formData.approved : order.approved;
@@ -1055,10 +1411,14 @@ export function EditOrderModal({
     setDeleting(true);
     try {
       if (isLocalTest) {
-        await unpublishOrderFromPlayer(order.id);
+        await unpublishOrderLive(order);
         deleteTestOrder(order.id);
         onOrderUpdated?.(order);
         onClose();
+        return;
+      }
+      if (playSandbox) {
+        setDeleting(false);
         return;
       }
       await PocketBaseService.deleteOrder(order.id);
@@ -1372,29 +1732,84 @@ export function EditOrderModal({
   const startWeek = formData.from ? calculateWeek(formData.from) : '';
   const endWeek = formData.to ? calculateWeek(formData.to) : '';
   const weeksDisplay = startWeek && endWeek ? `${startWeek} → ${endWeek}` : startWeek || endWeek || '';
+  const sumPeriods =
+    customBillingPeriodsEnabled && billingPeriods.length > 0
+      ? billingPeriods
+      : billingPeriodsFromOrder(order);
+  const monthlySums =
+    formData.from && formData.to && formData.final_price
+      ? hasActiveBillingPeriods(sumPeriods)
+        ? getBillableMonthlyDistribution(
+            formData.from,
+            formData.to,
+            formData.final_price,
+            sumPeriods
+          ).map((entry) => ({
+            ...entry,
+            monthName: [
+              'sausis',
+              'vasaris',
+              'kovas',
+              'balandis',
+              'gegužė',
+              'birželis',
+              'liepa',
+              'rugpjūtis',
+              'rugsėjis',
+              'spalis',
+              'lapkritis',
+              'gruodis',
+            ][entry.month - 1] ?? '',
+          }))
+        : calculateMonthlyDistribution(formData.from, formData.to, formData.final_price)
+      : [];
 
-  const handleCopyPocketBaseId = async () => {
-    if (!order) return;
-    try {
-      await navigator.clipboard.writeText(order.id);
-    } catch {
-      // ignore — naršyklė gali blokuoti clipboard be HTTPS / leidimo
+  useEffect(() => {
+    if (!isOpen || !order?.id) {
+      setClientShareUrl('');
+      setClientLinkCopied(false);
+      return;
     }
-  };
+    const origin = window.location.origin;
+    const localToken = String(
+      order.details?.publicToken ||
+        (isLocalTest ? getTestOrder(order.id)?.details?.publicToken : '') ||
+        ''
+    ).trim();
+    if (localToken) {
+      setClientShareUrl(buildClientCampaignShareUrl(localToken, origin));
+      return;
+    }
+    let cancelled = false;
+    setClientShareUrl('');
+    void fetch(`/api/play-campaigns?orderId=${encodeURIComponent(order.id)}`, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((record: { token?: string } | null) => {
+        if (cancelled) return;
+        const token = String(record?.token || '').trim();
+        setClientShareUrl(token ? buildClientCampaignShareUrl(token, origin) : '');
+      })
+      .catch(() => {
+        if (!cancelled) setClientShareUrl('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, isLocalTest, order?.id, order?.details?.publicToken]);
 
-  const loadCampaignExportData = async (orderId: string) => {
-    const fullOrder = await PocketBaseService.getOrder(orderId);
-    const [screenRecords, bundles] = await Promise.all([
-      PocketBaseService.getCampaignScreens(!!fullOrder.viaduct),
-      PocketBaseService.getBundles(),
-    ]);
-    const campaignOrder = toCampaignOrderInput(
-      fullOrder as unknown as Record<string, unknown>
-    );
-    const screens = screenRecords.map((r) =>
-      toCampaignScreen(r as Record<string, unknown>)
-    );
-    return { campaignOrder, screens, bundles };
+  const handleCopyClientLink = async () => {
+    if (!clientShareUrl) return;
+    try {
+      await navigator.clipboard.writeText(clientShareUrl);
+      setClientLinkCopied(true);
+      setClientLinkFlash((flash) => flash + 1);
+      window.setTimeout(() => setClientLinkCopied(false), 1200);
+    } catch {
+      setClientLinkCopied(false);
+    }
   };
 
   const handlePartnerPlanExcelExport = async (partner: OrderExportPartner) => {
@@ -1402,7 +1817,7 @@ export function EditOrderModal({
     setExportError(null);
     setExportingPartnerId(partner.id);
     try {
-      const { campaignOrder, screens, bundles } = await loadCampaignExportData(
+      const { campaignOrder, screens, bundles, fullOrder } = await loadCampaignExportData(
         order.id
       );
 
@@ -1412,6 +1827,7 @@ export function EditOrderModal({
         partnerName: partner.name,
         screens,
         bundles,
+        waves: firstCampaignWaves(fullOrder, order),
       });
     } catch (err) {
       const message =
@@ -1427,13 +1843,14 @@ export function EditOrderModal({
     setExportError(null);
     setExportingCombined(true);
     try {
-      const { campaignOrder, screens, bundles } = await loadCampaignExportData(
+      const { campaignOrder, screens, bundles, fullOrder } = await loadCampaignExportData(
         order.id
       );
       await downloadReklamosPlanasCombined({
         order: campaignOrder,
         screens,
         bundles,
+        waves: firstCampaignWaves(fullOrder, order),
       });
     } catch (err) {
       const message =
@@ -1475,6 +1892,10 @@ export function EditOrderModal({
         throw new Error(data.error || 'Nepavyko išsiųsti plano ir klipų');
       }
       await loadPartnerDeliveryStatuses(order.id);
+      if ((data.sent || 0) > 0) {
+        partnerPackageLoadedFor.current = order.id;
+        setPartnerPackageSentAt(new Date().toISOString());
+      }
       if ((data.errors || 0) > 0) {
         const firstErr = data.results?.find((r) => r.status === 'error');
         setExportError(
@@ -1492,6 +1913,34 @@ export function EditOrderModal({
   };
 
   const isOrderApproved = formData.approved ?? order?.approved ?? false;
+  const manualMedia =
+    playSandbox &&
+    (catalogManualMedia ??
+      (order
+        ? orderUsesManualMediaMark(order.screens || [], order.details?.plan?.screenRows || [])
+        : false));
+  const endedCampaign = Boolean(order && isOrderCampaignEnded(order));
+  const showLiveNotPressedAlert =
+    playSandbox &&
+    !endedCampaign &&
+    !manualMedia &&
+    !(order && playOrderSkipsLiveAlert(order)) &&
+    shouldAlertApprovedMediaWithoutLive({
+      approved: !!isOrderApproved,
+      live: liveState.status === 'live',
+      media: operatorMediaFlag(
+        {
+          approved: !!isOrderApproved,
+          media_received: !!(
+            typeof formData.media_received === 'boolean'
+              ? formData.media_received
+              : order?.media_received
+          ),
+          details: formData.details ?? order?.details,
+        },
+        null
+      ),
+    });
   const orderForPanels = order
     ? {
         ...(isLocalTest ? getTestOrder(order.id) || order : order),
@@ -1512,7 +1961,846 @@ export function EditOrderModal({
     }
   }, [isOrderApproved, modalSection]);
 
+
+  const monthKeysSig =
+    monthlySums.length > 1 ? monthlySums.map((m) => `${m.year}-${m.month}`).join(',') : '';
+
+  useEffect(() => {
+    if (!isOpen || !order || isAgency || !monthKeysSig) {
+      setMonthStatuses({});
+      setMonthStatusesLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setMonthStatusesLoading(true);
+    const keys = monthKeysSig.split(',');
+    void Promise.all(
+      keys.map(async (key) => {
+        const [year, month] = key.split('-');
+        try {
+          const map = await SupabaseService.getMonthInvoiceStatuses([order], {
+            month: month.padStart(2, '0'),
+            year,
+          });
+          const status = map[order.id];
+          return [
+            key,
+            {
+              issued: readInvoiceStatusField(order, status, 'invoice_issued'),
+              sent: readInvoiceStatusField(order, status, 'invoice_sent'),
+            },
+          ] as const;
+        } catch {
+          return [key, { issued: false, sent: false }] as const;
+        }
+      })
+    ).then((entries) => {
+      if (cancelled) return;
+      setMonthStatuses(Object.fromEntries(entries));
+      setMonthStatusesFor(monthKeysSig);
+      setMonthStatusesLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- kraunam tik pasikeitus užsakymui ar mėnesiams
+  }, [isOpen, order?.id, isAgency, monthKeysSig]);
+
   if (!isOpen || !order) return null;
+
+  const handleToggleMonthInvoice = async (
+    row: MonthInvoiceRow,
+    field: 'invoice_issued' | 'invoice_sent',
+    value: boolean
+  ) => {
+    const previous = monthStatuses[row.key] ?? { issued: false, sent: false };
+    const next = nextInvoiceStatusOnToggle(
+      { invoice_issued: previous.issued, invoice_sent: previous.sent },
+      field,
+      value
+    );
+    setMonthStatuses((prev) => ({
+      ...prev,
+      [row.key]: { issued: next.invoice_issued, sent: next.invoice_sent },
+    }));
+    const billing = { month: String(row.month).padStart(2, '0'), year: String(row.year) };
+    const matchesOpenedMonth =
+      !!billingContext?.month &&
+      parseInt(billingContext.month, 10) === row.month &&
+      billingContext.year === String(row.year);
+    if (matchesOpenedMonth) setInvoiceStatus(next);
+    try {
+      await SupabaseService.persistInvoiceStatusToggle(order, billing, next);
+    } catch (error) {
+      console.error('Error updating month invoice status:', error);
+      setMonthStatuses((prev) => ({ ...prev, [row.key]: previous }));
+      if (matchesOpenedMonth) {
+        setInvoiceStatus({ invoice_issued: previous.issued, invoice_sent: previous.sent });
+      }
+      window.alert('Nepavyko išsaugoti sąskaitos būsenos.');
+    }
+  };
+
+  const headerBtn =
+    'inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-gray-200 bg-white px-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700';
+  const headerBtnActive =
+    'inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-gray-900 bg-gray-900 px-2.5 text-sm font-medium text-white transition-colors hover:bg-gray-800 dark:border-white dark:bg-white dark:text-gray-900 dark:hover:bg-gray-100';
+  const pillClass =
+    'inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium';
+  const dateFieldClass =
+    '-mx-1.5 w-[8.75rem] rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-lg font-semibold tabular-nums text-gray-900 hover:border-gray-200 focus:border-gray-300 focus:outline-none dark:text-white dark:hover:border-gray-600';
+
+  const calculatorPrice = resolveOrderPrice(order) || 0;
+  const campaignDayCount = campaignDays(formData.from, formData.to);
+  const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  const MONTH_ACC = ['sausį', 'vasarį', 'kovą', 'balandį', 'gegužę', 'birželį', 'liepą', 'rugpjūtį', 'rugsėjį', 'spalį', 'lapkritį', 'gruodį'];
+  const MONTH_GEN = ['sausio', 'vasario', 'kovo', 'balandžio', 'gegužės', 'birželio', 'liepos', 'rugpjūčio', 'rugsėjo', 'spalio', 'lapkričio', 'gruodžio'];
+  const monthAcc = (month: number) => MONTH_ACC[month - 1] ?? '';
+  const monthGen = (month: number) => MONTH_GEN[month - 1] ?? '';
+
+  const today = new Date();
+  const currentMonthIndex = today.getFullYear() * 12 + today.getMonth();
+  const MONTH_NOM = ['sausis', 'vasaris', 'kovas', 'balandis', 'gegužė', 'birželis', 'liepa', 'rugpjūtis', 'rugsėjis', 'spalis', 'lapkritis', 'gruodis'];
+  const periodsActive = customBillingPeriodsEnabled && billingPeriods.length > 0;
+  const periodsError =
+    periodsActive && formData.from && formData.to
+      ? validateBillingPeriods(billingPeriods, formData.from, formData.to)
+      : null;
+  const activeDayCount =
+    periodsActive && !periodsError && formData.from && formData.to
+      ? countBillableDays(formData.from, formData.to, billingPeriods)
+      : 0;
+  const activeMonthRows: MonthInvoiceRow[] =
+    monthlySums.length > 1
+      ? monthlySums.map((m) => {
+          const key = `${m.year}-${m.month}`;
+          const status = monthStatuses[key];
+          return {
+            key,
+            month: m.month,
+            year: m.year,
+            monthName: capitalize(m.monthName),
+            days: m.days,
+            amount: m.amount,
+            issued: !!status?.issued,
+            sent: !!status?.sent,
+            due: m.year * 12 + (m.month - 1) <= currentMonthIndex,
+            highlight: false,
+          };
+        })
+      : [];
+  // Neaktyvūs mėnesiai tarp aktyvių – rodom pilkai, kad matytųsi tarpas.
+  const monthRows: MonthInvoiceRow[] = [];
+  activeMonthRows.forEach((row, index) => {
+    const prev = activeMonthRows[index - 1];
+    if (prev) {
+      let gapIndex = prev.year * 12 + prev.month;
+      const rowIndex = row.year * 12 + row.month - 1;
+      while (gapIndex < rowIndex) {
+        const year = Math.floor(gapIndex / 12);
+        const month = (gapIndex % 12) + 1;
+        monthRows.push({
+          key: `${year}-${month}`,
+          month,
+          year,
+          monthName: capitalize(MONTH_NOM[month - 1] ?? ''),
+          days: 0,
+          amount: 0,
+          issued: false,
+          sent: false,
+          due: false,
+          highlight: false,
+          inactive: true,
+        });
+        gapIndex += 1;
+      }
+    }
+    monthRows.push(row);
+  });
+  const nextIssueRow = monthRows.find((row) => row.due && !row.issued && !row.inactive);
+  if (nextIssueRow) nextIssueRow.highlight = true;
+  const nextSendRow = monthRows.find((row) => row.issued && !row.sent);
+  const nextFutureRow = monthRows.find((row) => !row.due && !row.issued && !row.inactive);
+  const multiMonthView = activeMonthRows.length > 1;
+  const daysNote = (row: MonthInvoiceRow) =>
+    periodsActive ? ` · ${row.days} ${activeDaysWord(row.days)}` : '';
+
+  const canGenerateInvoice = Boolean(
+    onGenerateInvoice &&
+      formData.approved &&
+      !isHubImportedOrder(order) &&
+      (!playSandbox || isPlayNativeOrderId(order.id))
+  );
+  const startsIn = daysUntilStart(formData.from);
+  const isOwnPartner = (partner: OrderExportPartner) =>
+    shouldSkipPartnerPlanSend(partner.slug) || shouldSkipPartnerPlanSend(partner.name);
+  const sendablePartners = exportPartners.filter((partner) => !isOwnPartner(partner));
+  /** Kol partneriai kraunasi – spėjam iš plano, ar yra kitų ownerių (kad panelė nešokinėtų). */
+  const planOwners = (order.details?.plan?.screenRows || [])
+    .map((row) => String(row.owner || '').trim())
+    .filter(Boolean);
+  const expectSendable = exportPartnersLoading
+    ? planOwners.length === 0 || planOwners.some((owner) => !shouldSkipPartnerPlanSend(owner))
+    : sendablePartners.length > 0;
+  const partnersConfirmed = sendablePartners.filter((partner) => {
+    const delivery = partnerDeliveryById[partner.id];
+    return Boolean(delivery?.plan?.confirmed || delivery?.clips?.confirmed);
+  }).length;
+  const partnersSent =
+    !!partnerPackageSentAt ||
+    Object.values(partnerDeliveryById).some((d) => d?.plan?.sent || d?.clips?.sent);
+  const partnerScreens = sendablePartners.reduce((sum, p) => sum + p.screenCount, 0);
+  const liveScreenCount = liveState.screenNames?.length || 0;
+  const publishedAtMs = Date.parse(String(liveState.publishedAt || ''));
+  const justPublished =
+    liveUpdating || (Number.isFinite(publishedAtMs) && Date.now() - publishedAtMs < 90_000);
+  const activeScreenAlerts = justPublished ? [] : liveScreenAlerts;
+  // Įspėjimai skaičiuojami visiems mūsų plano ekranams, tad ir „iš N“ – nuo jų, ne nuo išsiųstų.
+  const alertScreenTotal = Math.max(planScreenTotal, liveScreenCount);
+  const showingScreenCount = Math.max(0, alertScreenTotal - activeScreenAlerts.length);
+  const screenProblemText = (() => {
+    const counts = { off: 0, missing: 0 };
+    for (const item of activeScreenAlerts) {
+      if (item.alert.code === 'off') counts.off += 1;
+      else counts.missing += 1;
+    }
+    return [
+      counts.off ? `${counts.off} ${counts.off === 1 ? 'išjungtas' : 'išjungti'}` : '',
+      counts.missing ? `${counts.missing} negavo klipo` : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
+  })();
+  const screensBadge = startsIn
+    ? {
+        label: `Suplanuota · nuo ${formatDateForDisplay(String(formData.from)).slice(5)}`,
+        pulse: false,
+        title: `Klipai išsiųsti į ${liveScreenCount} ekr. Rodys nuo ${formatDateForDisplay(String(formData.from))}.`,
+        className:
+          'bg-sky-50 text-sky-700 ring-1 ring-inset ring-sky-200 dark:bg-sky-950/40 dark:text-sky-200 dark:ring-sky-800/60',
+      }
+    : endedCampaign
+      ? {
+          label: 'Baigta',
+          pulse: false,
+          title: 'Kampanija baigėsi',
+          className: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300',
+        }
+      : !screenAlertsChecked && !justPublished
+        ? {
+            label: 'Tikrinami ekranai…',
+            pulse: false,
+            title: 'Tikrinama, kurie ekranai rodo klipą',
+            className: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300',
+          }
+      : activeScreenAlerts.length > 0
+        ? {
+            label: `${showingScreenCount === 0 ? 'Nerodoma' : 'Rodoma'} · ${showingScreenCount} iš ${alertScreenTotal} ekr.`,
+            pulse: false,
+            title: `Rodoma ${showingScreenCount} iš ${alertScreenTotal} ekranų (${screenProblemText})`,
+            className:
+              'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-300 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-800/60',
+          }
+        : {
+            label: `Rodoma · ${liveScreenCount} ekr.`,
+            pulse: true,
+            title: `Rodoma ${liveScreenCount} ekranuose`,
+            className: 'bg-emerald-600 text-white',
+          };
+
+  const liveReady = liveReadyFor === order.id;
+  const invoiceReady = multiMonthView ? monthStatusesFor === monthKeysSig : invoiceReadyFor === order.id;
+  const partnersReady = !exportPartnersLoading && deliveryReadyFor === order.id;
+
+  type ChecklistStep = {
+    id: string;
+    pending?: boolean;
+    done: boolean;
+    actionable: boolean;
+    counted: boolean;
+    title: string;
+    sub?: string;
+    onToggle?: () => void;
+    toggleLabel?: string;
+    icon?: ReactNode;
+    renderActions?: (isNext: boolean) => ReactNode;
+  };
+
+  const steps: ChecklistStep[] = [];
+
+  steps.push({
+    id: 'approve',
+    done: !!isOrderApproved,
+    actionable: true,
+    counted: true,
+    title: isOrderApproved ? 'Patvirtinta' : 'Patvirtinti užsakymą',
+    sub: isOrderApproved
+      ? undefined
+      : `${
+          startsIn
+            ? `Prasideda ${formatDateForDisplay(String(formData.from))} · po ${startsIn} d.`
+            : endedCampaign
+              ? 'Kampanija pasibaigusi'
+              : 'Kampanija jau vyksta'
+        } · kol nepatvirtinta, ekranuose nerodoma`,
+    renderActions: isOrderApproved
+      ? undefined
+      : () => (
+          <button
+            type="button"
+            disabled={approvalBusy}
+            onClick={() => handleApprovedChange(true)}
+            className={checklistBtnPrimary}
+          >
+            <CheckIcon className="h-3.5 w-3.5" />
+            Patvirtinti
+          </button>
+        ),
+  });
+
+  if (!partnersReady && expectSendable) {
+    steps.push({
+      id: 'partners',
+      pending: true,
+      done: false,
+      actionable: false,
+      counted: true,
+      title: 'Planas ir klipai owneriams',
+    });
+  } else if (partnersReady && sendablePartners.length > 0) {
+    steps.push({
+      id: 'partners',
+      done: partnersSent,
+      actionable: !!isOrderApproved,
+      counted: true,
+      title: partnersSent ? 'Planas ir klipai išsiųsti owneriams' : 'Išsiųsti planą ir klipus owneriams',
+      sub: partnersSent
+        ? `${partnerPackageSentAt ? `${formatSentPackageTime(partnerPackageSentAt)} · ` : ''}${partnersConfirmed}/${sendablePartners.length} patvirtino`
+        : `${sendablePartners.length} ${sendablePartners.length === 1 ? 'owneris' : 'owneriai'} · ${partnerScreens} ekr.`,
+      renderActions:
+        !partnersSent && isOrderApproved
+          ? (isNext) => (
+              <button
+                type="button"
+                onClick={() => {
+                  partnerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  window.setTimeout(() => clipsUrlInputRef.current?.focus(), 350);
+                }}
+                className={isNext ? checklistBtnPrimary : checklistBtn}
+              >
+                <PaperAirplaneIcon className="h-3.5 w-3.5" />
+                Į siuntimą
+              </button>
+            )
+          : undefined,
+    });
+  }
+
+  const isLive = liveState.status === 'live';
+  const partnersClipsConfirmed =
+    sendablePartners.length > 0 &&
+    sendablePartners.every((partner) => partnerDeliveryById[partner.id]?.clips?.confirmed);
+  const mediaMarked = !!formData.media_received;
+  if (manualMedia) {
+    steps.push({
+      id: 'media',
+      pending: !partnersReady,
+      done: mediaMarked || partnersClipsConfirmed || endedCampaign,
+      actionable: !!isOrderApproved && !endedCampaign,
+      counted: true,
+      title: mediaMarked
+        ? 'Klipai išsiųsti partneriams'
+        : partnersClipsConfirmed
+          ? 'Partneriai patvirtino gavę klipus'
+          : 'Pažymėti, kad klipai išsiųsti partneriams',
+      sub: mediaMarked
+        ? 'Pažymėta ranka · media žalia'
+        : partnersClipsConfirmed
+          ? `${sendablePartners.length}/${sendablePartners.length} patvirtino · media žalia`
+          : 'Mūsų ekranų nėra – klipus partneriai gauna laišku',
+      onToggle: endedCampaign ? undefined : () => handleToggleManualMedia(),
+      toggleLabel: mediaMarked ? 'Nuimti žymą' : 'Pažymėti, kad klipai išsiųsti',
+      renderActions:
+        !mediaMarked && !partnersClipsConfirmed && isOrderApproved && !endedCampaign
+          ? (isNext) => (
+              <button
+                type="button"
+                onClick={() => handleToggleManualMedia()}
+                className={isNext ? checklistBtnPrimary : checklistBtn}
+              >
+                <CheckIcon className="h-3.5 w-3.5" />
+                Pažymėti
+              </button>
+            )
+          : undefined,
+    });
+  } else steps.push({
+    id: 'live',
+    pending: !liveReady || (liveState.status === 'live' && !screenAlertsChecked && !justPublished),
+    done: isLive || (endedCampaign && !!isOrderApproved),
+    actionable: !!isOrderApproved && !endedCampaign,
+    counted: true,
+    title: isLive
+      ? startsIn
+        ? 'Klipai išsiųsti į ekranus'
+        : 'Klipai ekranuose'
+      : endedCampaign && isOrderApproved
+        ? 'Kampanija baigėsi'
+        : 'Išsiųsti klipus į ekranus',
+    sub: isLive
+      ? startsIn
+        ? `Rodys nuo ${formatDateForDisplay(String(formData.from))} · ${liveScreenCount} ekr.`
+        : endedCampaign
+          ? 'Kampanija baigėsi'
+          : !screenAlertsChecked && !justPublished
+            ? `${liveScreenCount} ekr. · tikrinama, kurie rodo…`
+            : activeScreenAlerts.length > 0
+            ? `${showingScreenCount} iš ${alertScreenTotal} ekr. rodo · ${screenProblemText}`
+            : `${liveScreenCount} ${liveScreenCount === 1 ? 'ekranas rodo' : 'ekranai rodo'}`
+      : endedCampaign
+        ? undefined
+        : startsIn
+          ? `iki ${formatDateForDisplay(String(formData.from))}`
+          : 'Kampanija jau vyksta – ekranai dar nerodo',
+    renderActions:
+      !isLive && isOrderApproved && !endedCampaign
+        ? (isNext) => (
+            <button
+              type="button"
+              onClick={() => setModalSection('clips')}
+              className={isNext ? checklistBtnPrimary : checklistBtn}
+            >
+              <FilmIcon className="h-3.5 w-3.5" />
+              Klipai
+            </button>
+          )
+        : undefined,
+  });
+
+  const generateInvoiceButton = (isNext: boolean) =>
+    canGenerateInvoice ? (
+      <button
+        type="button"
+        onClick={() => onGenerateInvoice?.(order)}
+        className={isNext ? checklistBtnPrimary : checklistBtn}
+      >
+        <DocumentTextIcon className="h-3.5 w-3.5" />
+        Išrašyti
+      </button>
+    ) : null;
+
+  if (multiMonthView) {
+    const allIssued = activeMonthRows.every((row) => row.issued);
+    const target = nextIssueRow ?? nextFutureRow;
+    steps.push({
+      id: 'invoice',
+      pending: !invoiceReady,
+      done: allIssued,
+      actionable: !!isOrderApproved && !!nextIssueRow,
+      counted: true,
+      title: allIssued
+        ? 'Visos sąskaitos išrašytos'
+        : target
+          ? `Išrašyti sąskaitą už ${monthAcc(target.month)}`
+          : 'Išrašyti sąskaitą',
+      sub: allIssued
+        ? undefined
+        : nextIssueRow
+          ? `${formatEur(nextIssueRow.amount)}${daysNote(nextIssueRow)} · ${order.agency || order.client}`
+          : target
+            ? `${formatEur(target.amount)}${daysNote(target)} · nuo ${target.year}-${String(target.month).padStart(2, '0')}-01`
+            : undefined,
+      onToggle: nextIssueRow
+        ? () => void handleToggleMonthInvoice(nextIssueRow, 'invoice_issued', true)
+        : undefined,
+      toggleLabel: nextIssueRow ? `Pažymėti ${monthGen(nextIssueRow.month)} sąskaitą išrašyta` : undefined,
+      renderActions: nextIssueRow ? generateInvoiceButton : undefined,
+    });
+    const allSent = activeMonthRows.every((row) => row.sent);
+    steps.push({
+      id: 'invoice-sent',
+      pending: !invoiceReady,
+      done: allSent,
+      actionable: !!nextSendRow,
+      counted: true,
+      title: allSent
+        ? 'Visos sąskaitos išsiųstos klientui'
+        : nextSendRow
+          ? `Išsiųsti ${monthGen(nextSendRow.month)} sąskaitą klientui`
+          : 'Išsiųsti sąskaitą klientui',
+      onToggle: nextSendRow
+        ? () => void handleToggleMonthInvoice(nextSendRow, 'invoice_sent', true)
+        : undefined,
+      toggleLabel: nextSendRow ? `Pažymėti ${monthGen(nextSendRow.month)} sąskaitą išsiųsta` : undefined,
+    });
+  } else {
+    const issued = invoiceStatus.invoice_issued;
+    const sent = invoiceStatus.invoice_sent;
+    const singleMonth = monthlySums[0];
+    steps.push({
+      id: 'invoice',
+      pending: !invoiceReady,
+      done: issued,
+      actionable: !!isOrderApproved,
+      counted: true,
+      title: issued
+        ? 'Sąskaita išrašyta'
+        : singleMonth
+          ? `Išrašyti sąskaitą už ${monthAcc(singleMonth.month)}`
+          : 'Išrašyti sąskaitą',
+      sub: `${formatEur(Number(formData.final_price) || 0)} · ${order.agency || order.client}`,
+      onToggle: invoiceStatusToggleDisabled
+        ? undefined
+        : () => void handleToggleInvoiceStatus('invoice_issued', !issued),
+      toggleLabel: issued ? 'Nuimti „išrašyta“' : 'Pažymėti išrašyta',
+      renderActions: issued ? undefined : generateInvoiceButton,
+    });
+    steps.push({
+      id: 'invoice-sent',
+      pending: !invoiceReady,
+      done: sent,
+      actionable: issued,
+      counted: true,
+      title: sent ? 'Sąskaita išsiųsta klientui' : 'Išsiųsti sąskaitą klientui',
+      onToggle: invoiceStatusToggleDisabled
+        ? undefined
+        : () => void handleToggleInvoiceStatus('invoice_sent', !sent),
+      toggleLabel: sent ? 'Nuimti „išsiųsta“' : 'Pažymėti išsiųsta',
+    });
+  }
+
+  steps.push({
+    id: 'report',
+    done: false,
+    actionable: false,
+    counted: false,
+    title: 'Ataskaita po kampanijos',
+    sub: formData.to ? `po ${formatDateForDisplay(String(formData.to))}` : undefined,
+    icon: <ChartBarIcon className="h-4 w-4" />,
+    renderActions: isOrderApproved
+      ? () => (
+          <button type="button" onClick={() => setAtaskaitaOpen(true)} className={checklistBtn}>
+            <ChartBarIcon className="h-3.5 w-3.5" />
+            Ataskaita
+          </button>
+        )
+      : undefined,
+  });
+
+  const checklistLoading = steps.some((step) => step.pending);
+  const nextStepId = checklistLoading
+    ? undefined
+    : steps.find((step) => step.counted && !step.done && step.actionable)?.id;
+  const checklist = steps.map((step) => {
+    if (step.pending) {
+      return {
+        id: step.id,
+        state: 'todo' as ChecklistState,
+        title: step.id === 'live' ? 'Klipai ekranuose' : step.title,
+        sub: 'Tikrinama…',
+        onToggle: undefined,
+        toggleLabel: undefined,
+        icon: undefined,
+        actions: undefined,
+      };
+    }
+    const isNext = step.id === nextStepId;
+    const state: ChecklistState = step.icon
+      ? 'info'
+      : step.done
+        ? 'done'
+        : isNext
+          ? 'next'
+          : 'todo';
+    return {
+      id: step.id,
+      state,
+      title: step.title,
+      sub: step.sub,
+      onToggle: step.onToggle,
+      toggleLabel: step.toggleLabel,
+      icon: step.icon,
+      actions: step.renderActions?.(isNext),
+    };
+  });
+  const checklistTotal = steps.filter((step) => step.counted).length;
+  const checklistDone = steps.filter((step) => step.counted && step.done && !step.pending).length;
+
+  const commentEditor = (
+              <div
+                contentEditable
+                onInput={(e) => setNewComment(e.currentTarget.textContent || '')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleAddComment();
+                  }
+                }}
+                onPaste={handlePaste}
+                data-placeholder={
+                  isAgency
+                    ? 'Rašykite komentarą... (Enter - išsaugoti, Cmd+V - paveikslėlis)'
+                    : 'Įveskite komentarą... (Enter - išsaugoti, Cmd+V - paveikslėlis)'
+                }
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white h-24 resize-none min-h-[6rem] overflow-y-auto"
+                style={{ whiteSpace: 'pre-wrap' }}
+              />
+  );
+  const commentList = (
+    <>
+              {comments.length > 0 && (
+                <div className="mt-4 space-y-2">
+                  {comments.map((comment) => (
+                    <div key={comment.id} className="bg-gray-50 dark:bg-gray-700 p-3 rounded-lg">
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <div className="text-sm text-gray-600 dark:text-gray-400">
+                          {new Date(comment.created_at).toLocaleString('lt-LT')}
+                        </div>
+                        <div className="flex items-center gap-3 text-xs">
+                          {editingCommentId === comment.id ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleSaveEditedComment(comment.id)}
+                                className="text-blue-600 hover:text-blue-800"
+                              >
+                                Išsaugoti
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleCancelEditComment}
+                                className="text-gray-600 hover:text-gray-800"
+                              >
+                                Atšaukti
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditComment(comment)}
+                              className="text-blue-600 hover:text-blue-800"
+                            >
+                              Redaguoti
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteComment(comment.id)}
+                            className="text-red-600 hover:text-red-800"
+                          >
+                            Ištrinti
+                          </button>
+                        </div>
+                      </div>
+                      {editingCommentId === comment.id ? (
+                        <textarea
+                          value={editingCommentText}
+                          onChange={(e) => setEditingCommentText(e.target.value)}
+                          rows={3}
+                          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-sm text-gray-900 dark:text-white"
+                        />
+                      ) : (
+                        <div className="text-sm text-gray-900 dark:text-white whitespace-pre-wrap">
+                          {comment.text}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+    </>
+  );
+  const filesBlock = (
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    Printscreens ir Excel
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={attachmentInputRef}
+                      type="file"
+                      className="hidden"
+                      accept="image/*,.xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      multiple
+                      onChange={handleAttachmentFileChange}
+                    />
+                    <button
+                      type="button"
+                      disabled={attachmentUploading}
+                      onClick={() => attachmentInputRef.current?.click()}
+                      className="text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50"
+                    >
+                      {attachmentUploading ? 'Įkeliama…' : 'Prisegti failą'}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {pendingPrintscreens.map((printscreen) => (
+                    <div key={printscreen.id} className="relative">
+                      {printscreen.file_type?.startsWith('image/') ? (
+                        <Image
+                          src={printscreen.file_url}
+                          alt="Printscreen"
+                          width={64}
+                          height={64}
+                          className="w-16 h-16 object-cover rounded border cursor-pointer hover:opacity-80"
+                          onClick={() => handlePrintscreenView(printscreen)}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handlePrintscreenView(printscreen)}
+                          title={printscreen.filename}
+                          className="w-16 h-16 flex flex-col items-center justify-center gap-0.5 rounded border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200 hover:opacity-90"
+                        >
+                          <TableCellsIcon className="w-6 h-6 shrink-0" aria-hidden />
+                          <span className="text-[9px] leading-tight px-0.5 max-w-[4rem] truncate">
+                            {isSpreadsheetAttachment(printscreen)
+                              ? printscreen.filename.replace(/\.[^.]+$/, '')
+                              : printscreen.filename}
+                          </span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await SupabaseService.deleteFile(printscreen.id);
+                            setPendingPrintscreens((prev) =>
+                              prev.filter((p) => p.id !== printscreen.id)
+                            );
+                            setPrintScreens((prev) => prev.filter((p) => p.id !== printscreen.id));
+                          } catch {
+                            console.error('Error deleting printscreen');
+                          }
+                        }}
+                        className="absolute -top-1 -right-1 w-4 h-4 bg-black text-white rounded-full text-xs hover:bg-gray-800 flex items-center justify-center"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+
+                  {printScreens.map((printscreen) => (
+                    <div key={printscreen.id} className="relative">
+                      {printscreen.file_type?.startsWith('image/') ? (
+                        <Image
+                          src={printscreen.file_url}
+                          alt="Printscreen"
+                          width={64}
+                          height={64}
+                          className="w-16 h-16 object-cover rounded border cursor-pointer hover:opacity-80"
+                          onClick={() => handlePrintscreenView(printscreen)}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handlePrintscreenView(printscreen)}
+                          title={printscreen.filename}
+                          className="w-16 h-16 flex flex-col items-center justify-center gap-0.5 rounded border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200 hover:opacity-90"
+                        >
+                          <TableCellsIcon className="w-6 h-6 shrink-0" aria-hidden />
+                          <span className="text-[9px] leading-tight px-0.5 max-w-[4rem] truncate">
+                            {isSpreadsheetAttachment(printscreen)
+                              ? printscreen.filename.replace(/\.[^.]+$/, '')
+                              : printscreen.filename}
+                          </span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await SupabaseService.deleteFile(printscreen.id);
+                            setPrintScreens((prev) => prev.filter((p) => p.id !== printscreen.id));
+                          } catch {
+                            console.error('Error deleting printscreen');
+                          }
+                        }}
+                        className="absolute -top-1 -right-1 w-4 h-4 bg-black text-white rounded-full text-xs hover:bg-gray-800 flex items-center justify-center"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+
+                  {pendingPrintscreens.length === 0 && printScreens.length === 0 && (
+                    <div className="text-sm text-gray-400 italic">
+                      Prisegti failą arba Cmd+V į komentaro lauką įklijuoti paveikslėlį
+                    </div>
+                  )}
+                </div>
+              </div>
+  );
+  const reminderForm = (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                Data
+              </label>
+              <input
+                type="date"
+                value={reminderDate}
+                onChange={(e) => setReminderDate(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                Priminimo žinutė
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={reminderMessage}
+                  onChange={(e) => setReminderMessage(e.target.value)}
+                  placeholder="Įveskite priminimo žinutę..."
+                  className="flex-1 min-w-0 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddReminder}
+                  className={modalBtnInline}
+                >
+                  Pridėti
+                </button>
+              </div>
+            </div>
+          </div>
+  );
+  const reminderList = (
+    <>
+          {reminders.length > 0 && (
+            <div>
+              <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">Priminimai</h3>
+              <div className="space-y-2">
+                {reminders.map((reminder) => (
+                  <div
+                    key={reminder.id}
+                    className="bg-gray-50 dark:bg-gray-700 p-3 rounded-lg flex items-center justify-between"
+                  >
+                    <div>
+                      <div className="text-sm font-medium text-gray-900 dark:text-white">
+                        {new Date(reminder.due_date).toLocaleDateString('lt-LT')}
+                      </div>
+                      <div className="text-sm text-gray-600 dark:text-gray-400">{reminder.title}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteReminder(reminder.id)}
+                      className="text-red-600 hover:text-red-800 text-sm"
+                    >
+                      Ištrinti
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+    </>
+  );
 
   return (
     <>
@@ -1550,34 +2838,58 @@ export function EditOrderModal({
           />
         ) : null}
         <div className="min-h-0 flex-1 overflow-y-auto">
-        {/* Header */}
+        {isAgency ? (
         <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-700">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
                 {formData.client || order.client}
               </h2>
+              {showLiveNotPressedAlert ? <LiveNotPressedAlertMark /> : null}
+              {clientShareUrl ? (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyClientLink()}
+                  className={`inline-flex shrink-0 rounded p-0.5 transition-colors duration-200 ${
+                    clientLinkCopied
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200'
+                  }`}
+                  title={clientLinkCopied ? 'Nukopijuota' : clientShareUrl}
+                  aria-label="Kopijuoti kliento nuorodą"
+                >
+                  <span key={clientLinkFlash} className={`inline-flex rounded ${clientLinkCopied ? 'copy-ring' : ''}`}>
+                    <ClipboardDocumentIcon className={`h-5 w-5 ${clientLinkCopied ? 'copy-pop' : ''}`} />
+                  </span>
+                </button>
+              ) : null}
+              <HubOriginMark order={order} />
             </div>
-            <p className="text-gray-600 dark:text-gray-400">{order.agency} | {order.invoice_id}</p>
-            {formData.approved && !isAgency && (
+            <p className="text-gray-600 dark:text-gray-400">
+              {order.agency || '—'} | <OrderNumber value={order.invoice_id} />
+              {isHubImportedOrder(order) ? ' · importuota iš Hub' : ''}
+            </p>
+            {formData.approved && !isAgency && !playSandbox && (
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 <span className="text-xs text-gray-500 dark:text-gray-400 font-mono tracking-tight select-all">
                   {order.id}
                 </span>
-                <button
-                  type="button"
-                  onClick={handleCopyPocketBaseId}
-                  className="inline-flex shrink-0 rounded p-0.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200"
-                  title="Kopijuoti PocketBase ID"
-                  aria-label="Kopijuoti PocketBase užsakymo ID"
-                >
-                  <ClipboardDocumentIcon className="h-3.5 w-3.5" />
-                </button>
               </div>
             )}
           </div>
           
           <div className="flex items-center gap-4">
+            {playSandbox && !isAgency && (
+              <button
+                type="button"
+                title="Tikrinti klipų rezoliucijas"
+                aria-label="Tikrinti klipų rezoliucijas"
+                onClick={() => setMediaCheckOpen(true)}
+                className="inline-flex items-center rounded-md px-2.5 py-1.5 text-sm font-medium text-gray-700 ring-1 ring-inset ring-gray-300 transition-colors hover:bg-gray-50 dark:text-gray-300 dark:ring-gray-600 dark:hover:bg-gray-700"
+              >
+                Tikrinti
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -1610,6 +2922,22 @@ export function EditOrderModal({
               </button>
             )}
 
+            {manualMedia && !isAgency && (
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Media</span>
+                <StatusIconButton
+                  active={!!formData.media_received || endedCampaign}
+                  label={
+                    formData.media_received || endedCampaign ? 'Media gauta' : 'Media negauta'
+                  }
+                  icon={PhotoIcon}
+                  activeTone="green"
+                  disabled={endedCampaign}
+                  onClick={() => handleToggleManualMedia()}
+                />
+              </div>
+            )}
+
             <div className="flex items-center gap-1.5">
               <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Sąskaita</span>
               <div className="flex items-center gap-0.5">
@@ -1631,7 +2959,12 @@ export function EditOrderModal({
                     )
                   }
                 />
-                {onGenerateInvoice && formData.approved && !isAgency && order && (
+                {onGenerateInvoice &&
+                  formData.approved &&
+                  !isAgency &&
+                  order &&
+                  !isHubImportedOrder(order) &&
+                  (!playSandbox || isPlayNativeOrderId(order.id)) && (
                   <button
                     type="button"
                     title="Išrašyti sąskaitą"
@@ -1667,16 +3000,130 @@ export function EditOrderModal({
             )}
         </div>
         </div>
+        ) : (
+        <div className="border-b border-gray-200 px-6 pb-4 pt-5 dark:border-gray-700">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={formData.client ?? ''}
+                  onChange={(e) => handleInputChange('client', e.target.value)}
+                  aria-label="Pavadinimas"
+                  title="Redaguoti pavadinimą"
+                  className="-mx-1.5 min-w-0 flex-1 truncate rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-2xl font-bold tracking-tight text-gray-900 hover:border-gray-200 focus:border-gray-300 focus:outline-none dark:text-white dark:hover:border-gray-600 dark:focus:border-gray-500"
+                />
+                {showLiveNotPressedAlert ? <LiveNotPressedAlertMark /> : null}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
+                <span>{order.agency || '—'}</span>
+                <span className="text-gray-300 dark:text-gray-600">·</span>
+                <OrderNumber value={order.invoice_id} />
+                <HubOriginMark order={order} />
+                {clientShareUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyClientLink()}
+                    className={`inline-flex shrink-0 rounded p-0.5 transition-colors duration-200 ${
+                      clientLinkCopied
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700 dark:hover:text-gray-200'
+                    }`}
+                    title={clientLinkCopied ? 'Nukopijuota' : `Kopijuoti kliento nuorodą: ${clientShareUrl}`}
+                    aria-label="Kopijuoti kliento nuorodą"
+                  >
+                    <span key={clientLinkFlash} className={`inline-flex rounded ${clientLinkCopied ? 'copy-ring' : ''}`}>
+                      <ClipboardDocumentIcon className={`h-4 w-4 ${clientLinkCopied ? 'copy-pop' : ''}`} />
+                    </span>
+                  </button>
+                ) : null}
+                {formData.approved && !playSandbox ? (
+                  <span className="select-all font-mono text-xs tracking-tight text-gray-400">
+                    {order.id}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              {playSandbox && (
+                <button
+                  type="button"
+                  title="Tikrinti klipų rezoliucijas"
+                  aria-label="Tikrinti klipų rezoliucijas"
+                  onClick={() => setMediaCheckOpen(true)}
+                  className={headerBtn}
+                >
+                  Tikrinti
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  window.open(
+                    calculatorEditHref(order.id, isLocalTest, playSandbox),
+                    '_blank',
+                    'noopener,noreferrer'
+                  );
+                }}
+                className={headerBtn}
+                title="Redaguoti planą skaičiuoklėje (naujas langas)"
+              >
+                <CalendarDaysIcon className="h-4 w-4 text-gray-500" />
+                Planas
+              </button>
+              {isOrderApproved && (
+                <button
+                  type="button"
+                  onClick={() => setModalSection((s) => (s === 'clips' ? 'details' : 'clips'))}
+                  className={modalSection === 'clips' ? headerBtnActive : headerBtn}
+                  title="Klipai Piksel ekranams"
+                  aria-pressed={modalSection === 'clips'}
+                >
+                  <FilmIcon className="h-4 w-4" />
+                  Klipai
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <OrderStatusPill
+              approved={!!formData.approved}
+              busy={approvalBusy}
+              liveScreens={liveState.status === 'live' ? liveState.screenNames?.length || 0 : 0}
+              onChange={handleApprovedChange}
+            />
+            {!liveReady && isOrderApproved && !manualMedia ? (
+              <span className={`${pillClass} bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300`}>
+                Tikrinami ekranai…
+              </span>
+            ) : liveState.status === 'live' && formData.approved ? (
+              <LiveStatusBadge
+                alerts={activeScreenAlerts}
+                label={screensBadge.label}
+                pulse={screensBadge.pulse}
+                title={screensBadge.title}
+                onClick={activeScreenAlerts.length > 0 ? () => setModalSection('clips') : undefined}
+                className={`inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-xs font-medium ${screensBadge.className}`}
+              />
+            ) : null}
+            <CampaignTimePill from={formData.from} to={formData.to} />
+          </div>
+        </div>
+        )}
         {!isAgency && liveState.status === 'live' ? (
           <LivePublishStatus
             variant={
               liveUpdating
                 ? 'sending'
-                : liveChangeLines.length
-                  ? 'pending'
-                  : liveReceipt
-                    ? 'receipt'
-                    : 'hidden'
+                : !liveClipsReady
+                  ? 'hidden'
+                  : liveChangeLines.length
+                    ? 'pending'
+                    : liveReceipt
+                      ? 'receipt'
+                      : 'hidden'
             }
             changes={liveChangeLines}
             serverAccepted={!!liveReceipt?.server}
@@ -1690,7 +3137,7 @@ export function EditOrderModal({
           />
         ) : null}
 
-        <div className="p-6 space-y-3">
+        <div className={isAgency || modalSection === 'clips' ? 'p-6 space-y-3' : ''}>
           {isOrderApproved && orderForPanels ? (
           <div className={modalSection === 'clips' ? '' : 'hidden'}>
             <OrderClipsPanel
@@ -1704,6 +3151,7 @@ export function EditOrderModal({
               onClipStampChange={setLiveClipStamp}
               onLiveClipFacts={setLiveClipFacts}
               onLiveRemovals={setLiveRemovals}
+              onLiveClipsReady={setLiveClipsReady}
               onLivePublishBusy={setLiveUpdating}
               onLiveNeedsUpdate={() => setLiveDirty(true)}
               onLiveChange={(next) => {
@@ -1756,6 +3204,8 @@ export function EditOrderModal({
                 }
               }}
               onMediaCoverageChange={(coverage) => {
+                // Tik partnerių ekranai – media žymima ranka, klipų padengimo nesaugom.
+                if (manualMedia) return;
                 const mediaCoverage = {
                   ok: coverage.ok,
                   total: coverage.total,
@@ -1772,18 +3222,22 @@ export function EditOrderModal({
                 if (isLocalTest) {
                   const fresh = getTestOrder(order.id);
                   if (fresh) {
-                    const updated = upsertTestOrder({
-                      ...fresh,
-                      details: {
-                        ...fresh.details,
-                        isTest: true,
-                        mediaCoverage,
+                    const updated = upsertTestOrder(
+                      {
+                        ...fresh,
+                        details: {
+                          ...fresh.details,
+                          isTest: true,
+                          mediaCoverage,
+                        },
                       },
-                    });
+                      { keepUpdated: true }
+                    );
                     onOrderUpdated?.(updated);
                   }
                   return;
                 }
+                if (playSandbox) return;
                 void PocketBaseService.updateOrder(order.id, {
                   details: {
                     ...(order.details || {}),
@@ -1799,7 +3253,342 @@ export function EditOrderModal({
             />
           </div>
           ) : null}
-          {modalSection !== 'clips' ? (
+          {modalSection !== 'clips' && !isAgency ? (
+          <>
+          {liveOpenNotice ? (
+            <p className="border-b border-gray-200 px-6 py-2.5 text-sm text-gray-600 dark:border-gray-700 dark:text-gray-300" role="status">
+              {liveOpenNotice}
+            </p>
+          ) : null}
+
+          <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] border-b border-gray-200 dark:border-gray-700">
+            <div className="border-r border-gray-200 px-6 py-4 dark:border-gray-700">
+              <div className="flex items-start gap-6">
+                <label className="block">
+                  <span className="mb-1 block text-xs text-gray-500 dark:text-gray-400">Pradžia</span>
+                  <input
+                    type="text"
+                    value={formData.from ? formatDateForDisplay(formData.from) : ''}
+                    onChange={(e) => handleInputChange('from', e.target.value)}
+                    pattern="\d{4}-\d{2}-\d{2}"
+                    placeholder="yyyy-mm-dd"
+                    className={dateFieldClass}
+                  />
+                </label>
+                <label className="block border-l border-gray-200 pl-6 dark:border-gray-700">
+                  <span className="mb-1 block text-xs text-gray-500 dark:text-gray-400">Pabaiga</span>
+                  <input
+                    type="text"
+                    value={formData.to ? formatDateForDisplay(formData.to) : ''}
+                    onChange={(e) => handleInputChange('to', e.target.value)}
+                    pattern="\d{4}-\d{2}-\d{2}"
+                    placeholder="yyyy-mm-dd"
+                    className={dateFieldClass}
+                  />
+                </label>
+              </div>
+              {periodsActive && formData.from && formData.to ? (
+                <ActivePeriodsSummary
+                  from={formData.from}
+                  to={formData.to}
+                  periods={sortBillingPeriods(billingPeriods)
+                    .filter((period) => period.active_from && period.active_to)
+                    .map((period) => ({ from: period.active_from, to: period.active_to }))}
+                  activeDays={activeDayCount}
+                  error={periodsError}
+                  editing={billingPeriodsPanelOpen}
+                  onEdit={() => setBillingPeriodsPanelOpen((open) => !open)}
+                />
+              ) : (
+              <div className="mt-1.5 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                <span>
+                  {campaignDayCount === 1 ? '1 diena' : `${campaignDayCount} d.`}
+                  {weeksDisplay ? ` · ${weeksDisplay}` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBillingPeriodsPanelOpen((open) => {
+                      const nextOpen = !open;
+                      if (!nextOpen && billingPeriods.length === 0) {
+                        setCustomBillingPeriodsEnabled(false);
+                      }
+                      return nextOpen;
+                    });
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors ${
+                    customBillingPeriodsEnabled || billingPeriodsPanelOpen
+                      ? 'bg-amber-100 text-amber-700 hover:bg-amber-200 dark:bg-amber-950/50 dark:text-amber-300'
+                      : 'text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300'
+                  }`}
+                  title="Nestandartinis sąskaitavimas — keli aktyvūs periodai"
+                  aria-pressed={billingPeriodsPanelOpen}
+                >
+                  <ArrowsRightLeftIcon className="h-3.5 w-3.5" />
+                  {customBillingPeriodsEnabled || billingPeriodsPanelOpen ? 'Aktyvūs periodai' : null}
+                </button>
+              </div>
+              )}
+            </div>
+            <div className="px-6 py-4">
+              <OrderSumField
+                value={Number(formData.final_price) || 0}
+                manual={isSpecOrder}
+                calculatorValue={calculatorPrice}
+                multiMonth={monthlySums.length > 1}
+                onSave={(value) => {
+                  setIsSpecOrder(Math.abs(value - calculatorPrice) >= 0.01);
+                  handleInputChange('final_price', value);
+                }}
+                onReset={() => {
+                  setIsSpecOrder(false);
+                  handleInputChange('final_price', calculatorPrice);
+                }}
+              />
+            </div>
+          </div>
+
+          {scheduleOrder && billingPeriodsPanelOpen ? (
+            <div className="border-b border-gray-200 px-6 pb-4 dark:border-gray-700">
+              <OrderBillingPeriodsSection
+                order={scheduleOrder}
+                hidePreview
+                enabled={customBillingPeriodsEnabled}
+                periods={billingPeriods}
+                onEnabledChange={setCustomBillingPeriodsEnabled}
+                onPeriodsChange={setBillingPeriods}
+                onClose={() => {
+                  setBillingPeriodsPanelOpen(false);
+                  if (billingPeriods.length === 0) {
+                    setCustomBillingPeriodsEnabled(false);
+                  }
+                }}
+              />
+            </div>
+          ) : null}
+
+          <div className="border-b border-gray-200 px-6 py-4 dark:border-gray-700">
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Ką daryti</h3>
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                {checklistLoading ? 'Tikrinama…' : `${checklistDone} iš ${checklistTotal} atlikta`}
+              </span>
+            </div>
+            <div className="mb-1 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
+              <div
+                className="h-full rounded-full bg-emerald-500 transition-all"
+                style={{
+                  width: `${checklistLoading || !checklistTotal ? 0 : (checklistDone / checklistTotal) * 100}%`,
+                }}
+              />
+            </div>
+            {checklist.map((step) => (
+              <ChecklistRow
+                key={step.id}
+                state={step.state}
+                title={step.title}
+                sub={step.sub}
+                onToggle={step.onToggle}
+                toggleLabel={step.toggleLabel}
+                actions={step.actions}
+                icon={step.icon}
+              />
+            ))}
+          </div>
+
+          {activeMonthRows.length > 1 ? (
+            <MonthInvoicesSection
+              rows={monthRows}
+              loading={monthStatusesLoading}
+              onToggle={(row, field, value) => void handleToggleMonthInvoice(row, field, value)}
+            />
+          ) : null}
+
+          <div ref={partnerSectionRef} className="border-b border-gray-200 px-6 py-4 dark:border-gray-700">
+            <div className="mb-1 flex items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+                {expectSendable ? 'Planas ir klipai owneriams' : 'Reklamos planas'}
+              </h3>
+              <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                {partnerPackageSentAt ? (
+                  <span>Išsiųsta {formatSentPackageTime(partnerPackageSentAt)}</span>
+                ) : null}
+                <button
+                  type="button"
+                  disabled={!!exportingPartnerId || exportingCombined || sendingPartnerPlans}
+                  onClick={handleCombinedPlanExcelExport}
+                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-gray-600 hover:bg-gray-100 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700"
+                  title="Visi tiekėjai viename Excel faile"
+                >
+                  {exportingCombined ? (
+                    <span className="h-3.5 w-3.5 animate-pulse rounded-full bg-gray-400" />
+                  ) : (
+                    <ArrowDownTrayIcon className="h-3.5 w-3.5" />
+                  )}
+                  Bendras Excel
+                </button>
+              </div>
+            </div>
+
+            {exportError && (
+              <p className="my-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800 dark:bg-red-950/50 dark:text-red-200">
+                {exportError}
+              </p>
+            )}
+
+            {exportPartnersLoading ? (
+              <div aria-label="Kraunami partneriai…">
+                {[0, 1, 2].map((i) => (
+                  <div
+                    key={i}
+                    className="flex h-[41px] items-center gap-3 border-t border-gray-100 dark:border-gray-700/60"
+                  >
+                    <span className="h-3 w-28 animate-pulse rounded bg-gray-100 dark:bg-gray-700" />
+                    <span className="ml-auto h-3 w-24 animate-pulse rounded bg-gray-100 dark:bg-gray-700" />
+                  </div>
+                ))}
+              </div>
+            ) : exportPartners.length === 0 ? (
+              <p className="py-2 text-sm text-gray-500 dark:text-gray-400">Šiame užsakyme partnerių ekranų nėra.</p>
+            ) : (
+              <div>
+                {exportPartners.map((partner) => {
+                  const delivery = partnerDeliveryById[partner.id];
+                  const confirmed = Boolean(delivery?.plan?.confirmed || delivery?.clips?.confirmed);
+                  const sent = Boolean(delivery?.plan?.sent || delivery?.clips?.sent);
+                  const isExporting = exportingPartnerId === partner.id;
+                  return (
+                    <div
+                      key={partner.id}
+                      className="grid grid-cols-[minmax(0,1fr)_72px_116px_32px] items-center gap-2 border-t border-gray-100 py-2 text-sm dark:border-gray-700/60"
+                    >
+                      <span className="truncate text-gray-900 dark:text-gray-100">{partner.name}</span>
+                      <span className="tabular-nums text-gray-500 dark:text-gray-400">{partner.screenCount} ekr.</span>
+                      <span>
+                        {isOwnPartner(partner) ? (
+                          <span className={`${pillClass} bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300`}>
+                            Mūsų ekranai
+                          </span>
+                        ) : confirmed ? (
+                          <span className={`${pillClass} bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-200 dark:ring-emerald-800/60`}>
+                            <CheckIcon className="h-3.5 w-3.5" />
+                            Patvirtino
+                          </span>
+                        ) : sent ? (
+                          <span className={`${pillClass} bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-800/60`}>
+                            <ClockIcon className="h-3.5 w-3.5" />
+                            Laukia
+                          </span>
+                        ) : (
+                          <span className={`${pillClass} bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300`}>
+                            Nesiųsta
+                          </span>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!!exportingPartnerId || exportingCombined || sendingPartnerPlans}
+                        onClick={() => handlePartnerPlanExcelExport(partner)}
+                        className="justify-self-end rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50 dark:hover:bg-gray-700 dark:hover:text-gray-200"
+                        title={`${partner.name}: atsisiųsti Excel (${partner.screenCount} ekr.)`}
+                        aria-label={`${partner.name}: atsisiųsti Excel`}
+                      >
+                        {isExporting ? (
+                          <span className="block h-4 w-4 animate-pulse rounded-full bg-sky-400" />
+                        ) : (
+                          <ArrowDownTrayIcon className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {expectSendable ? (
+            <div className="mt-3 space-y-2">
+              <input
+                ref={clipsUrlInputRef}
+                type="url"
+                value={clipsUrl}
+                onChange={(e) => setClipsUrl(e.target.value)}
+                placeholder="Įklijuok video nuorodą (we.tl/…)"
+                className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-gray-400 focus:outline-none focus:ring-2 focus:ring-gray-200 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+              />
+              <textarea
+                value={deliveryNote}
+                onChange={(e) => setDeliveryNote(e.target.value)}
+                maxLength={2000}
+                rows={2}
+                placeholder="Pastaba partneriams (neprivaloma), pvz.: X klipas 08.09–09.01, Y klipas 09.02–10.01"
+                className="w-full resize-y rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-gray-400 focus:outline-none focus:ring-2 focus:ring-gray-200 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+              />
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  Vienas laiškas: Excel planas + nuoroda + pastaba
+                </span>
+                <button
+                  type="button"
+                  disabled={
+                    !!exportingPartnerId ||
+                    exportingCombined ||
+                    sendingPartnerPlans ||
+                    sendablePartners.length === 0 ||
+                    !clipsUrl.trim()
+                  }
+                  onClick={() => void handleSendPartnerPackage()}
+                  className={headerBtn}
+                  title="Siųsti planą ir klipus visiems owneriams (be Piksel)"
+                >
+                  {sendingPartnerPlans ? (
+                    <span className="h-4 w-4 shrink-0 animate-pulse rounded-full bg-gray-400" />
+                  ) : (
+                    <PaperAirplaneIcon className="h-4 w-4 shrink-0" />
+                  )}
+                  {sendingPartnerPlans ? 'Siunčiama…' : 'Siųsti partneriams'}
+                </button>
+              </div>
+            </div>
+            ) : null}
+          </div>
+
+          <div className="px-6 py-4">
+            <NotesTabs
+              tabs={[
+                {
+                  id: 'notes',
+                  label: 'Užrašai',
+                  count: comments.length || undefined,
+                  content: (
+                    <div>
+                      {commentEditor}
+                      {commentList}
+                    </div>
+                  ),
+                },
+                {
+                  id: 'files',
+                  label: 'Failai',
+                  count: pendingPrintscreens.length + printScreens.length,
+                  content: filesBlock,
+                },
+                {
+                  id: 'reminders',
+                  label: 'Priminimai',
+                  count: reminders.length,
+                  content: (
+                    <div className="space-y-4">
+                      {reminderForm}
+                      {reminderList}
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          </div>
+          </>
+          ) : null}
+          {modalSection !== 'clips' && isAgency ? (
           <>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                   <div>
@@ -1992,20 +3781,17 @@ export function EditOrderModal({
               </div>
 
 
-                {formData.from && formData.to && formData.final_price && !customBillingPeriodsEnabled && (
+                {formData.from && formData.to && formData.final_price && (
             <div className="bg-gray-50 dark:bg-gray-700 rounded-lg p-4">
                     <p className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-[5px]">
                       Sumų pasiskirstymas:
                     </p>
                     <div className="space-y-2">
-                      {(() => {
-                        const distribution = calculateMonthlyDistribution(formData.from, formData.to, formData.final_price);
-                        return distribution.map((month) => (
-                          <div key={`${month.year}-${month.month}`} className="text-sm text-gray-900 dark:text-white">
-                            {month.monthName.charAt(0).toUpperCase() + month.monthName.slice(1)} {month.year} ({month.days} d.) → {month.amount.toFixed(2)}€
-                          </div>
-                        ));
-                      })()}
+                      {monthlySums.map((month) => (
+                        <div key={`${month.year}-${month.month}`} className="text-sm text-gray-900 dark:text-white">
+                          {month.monthName.charAt(0).toUpperCase() + month.monthName.slice(1)} {month.year} ({month.days} d.) → {month.amount.toFixed(2)}€
+                        </div>
+                      ))}
                       <div className="pt-3 border-t border-gray-200 dark:border-gray-600">
                         <div className="text-sm text-gray-900 dark:text-white flex items-center">
                           <span className="font-normal">Viso:</span>{' '}
@@ -2046,28 +3832,6 @@ export function EditOrderModal({
 
                 {scheduleOrder && isAgency && billingPeriods.length > 0 && (
                   <OrderBillingPeriodsReadOnly order={scheduleOrder} periods={billingPeriods} />
-                )}
-
-                {formData.from && formData.to && formData.final_price && customBillingPeriodsEnabled && (
-                  <div className="bg-gray-50 dark:bg-gray-700 rounded-lg p-4">
-                    <div className="text-sm text-gray-900 dark:text-white flex items-center">
-                      <span className="font-normal">Viso:</span>{' '}
-                      <span className="font-semibold">{formData.final_price?.toFixed(2)}€</span>
-                      {quote && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const url = order?.viaduct ? quote.viaduct_link : quote.link;
-                            window.open(url, '_blank');
-                          }}
-                          className="ml-2 text-gray-400 hover:text-gray-600 transition-colors"
-                          title="Atidaryti skaičiuoklę"
-                        >
-                          🔗
-                        </button>
-                      )}
-                    </div>
-                  </div>
                 )}
 
                 {isAgency && (
@@ -2131,7 +3895,6 @@ export function EditOrderModal({
                       {exportError}
                     </p>
                   )}
-
                   <div className="flex flex-wrap gap-2">
                     {!isAgency && formData.approved && (
                       <button
@@ -2224,6 +3987,11 @@ export function EditOrderModal({
 
                   {!isAgency && (
                     <div className="mt-3 space-y-2">
+                      {partnerPackageSentAt ? (
+                        <p className="text-xs text-gray-500 dark:text-gray-400">
+                          Išsiųsta {formatSentPackageTime(partnerPackageSentAt)}. Nuoroda ir pastaba lieka šiame užsakyme.
+                        </p>
+                      ) : null}
                       <input
                         type="url"
                         value={clipsUrl}
@@ -2276,275 +4044,19 @@ export function EditOrderModal({
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                 Komentaras
               </label>
-              <div
-                contentEditable
-                onInput={(e) => setNewComment(e.currentTarget.textContent || '')}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    handleAddComment();
-                  }
-                }}
-                onPaste={handlePaste}
-                data-placeholder={
-                  isAgency
-                    ? 'Rašykite komentarą... (Enter - išsaugoti, Cmd+V - paveikslėlis)'
-                    : 'Įveskite komentarą... (Enter - išsaugoti, Cmd+V - paveikslėlis)'
-                }
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white h-24 resize-none min-h-[6rem] overflow-y-auto"
-                style={{ whiteSpace: 'pre-wrap' }}
-              />
+              {commentEditor}
 
-              {comments.length > 0 && (
-                <div className="mt-4 space-y-2">
-                  {comments.map((comment) => (
-                    <div key={comment.id} className="bg-gray-50 dark:bg-gray-700 p-3 rounded-lg">
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <div className="text-sm text-gray-600 dark:text-gray-400">
-                          {new Date(comment.created_at).toLocaleString('lt-LT')}
-                        </div>
-                        <div className="flex items-center gap-3 text-xs">
-                          {editingCommentId === comment.id ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleSaveEditedComment(comment.id)}
-                                className="text-blue-600 hover:text-blue-800"
-                              >
-                                Išsaugoti
-                              </button>
-                              <button
-                                type="button"
-                                onClick={handleCancelEditComment}
-                                className="text-gray-600 hover:text-gray-800"
-                              >
-                                Atšaukti
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleStartEditComment(comment)}
-                              className="text-blue-600 hover:text-blue-800"
-                            >
-                              Redaguoti
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteComment(comment.id)}
-                            className="text-red-600 hover:text-red-800"
-                          >
-                            Ištrinti
-                          </button>
-                        </div>
-                      </div>
-                      {editingCommentId === comment.id ? (
-                        <textarea
-                          value={editingCommentText}
-                          onChange={(e) => setEditingCommentText(e.target.value)}
-                          rows={3}
-                          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-sm text-gray-900 dark:text-white"
-                        />
-                      ) : (
-                        <div className="text-sm text-gray-900 dark:text-white whitespace-pre-wrap">
-                          {comment.text}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
+              {commentList}
             </div>
 
             <div className="space-y-4">
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                    Printscreens ir Excel
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      ref={attachmentInputRef}
-                      type="file"
-                      className="hidden"
-                      accept="image/*,.xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                      multiple
-                      onChange={handleAttachmentFileChange}
-                    />
-                    <button
-                      type="button"
-                      disabled={attachmentUploading}
-                      onClick={() => attachmentInputRef.current?.click()}
-                      className="text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50"
-                    >
-                      {attachmentUploading ? 'Įkeliama…' : 'Prisegti failą'}
-                    </button>
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {pendingPrintscreens.map((printscreen) => (
-                    <div key={printscreen.id} className="relative">
-                      {printscreen.file_type?.startsWith('image/') ? (
-                        <Image
-                          src={printscreen.file_url}
-                          alt="Printscreen"
-                          width={64}
-                          height={64}
-                          className="w-16 h-16 object-cover rounded border cursor-pointer hover:opacity-80"
-                          onClick={() => handlePrintscreenView(printscreen)}
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handlePrintscreenView(printscreen)}
-                          title={printscreen.filename}
-                          className="w-16 h-16 flex flex-col items-center justify-center gap-0.5 rounded border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200 hover:opacity-90"
-                        >
-                          <TableCellsIcon className="w-6 h-6 shrink-0" aria-hidden />
-                          <span className="text-[9px] leading-tight px-0.5 max-w-[4rem] truncate">
-                            {isSpreadsheetAttachment(printscreen)
-                              ? printscreen.filename.replace(/\.[^.]+$/, '')
-                              : printscreen.filename}
-                          </span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await SupabaseService.deleteFile(printscreen.id);
-                            setPendingPrintscreens((prev) =>
-                              prev.filter((p) => p.id !== printscreen.id)
-                            );
-                            setPrintScreens((prev) => prev.filter((p) => p.id !== printscreen.id));
-                          } catch {
-                            console.error('Error deleting printscreen');
-                          }
-                        }}
-                        className="absolute -top-1 -right-1 w-4 h-4 bg-black text-white rounded-full text-xs hover:bg-gray-800 flex items-center justify-center"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-
-                  {printScreens.map((printscreen) => (
-                    <div key={printscreen.id} className="relative">
-                      {printscreen.file_type?.startsWith('image/') ? (
-                        <Image
-                          src={printscreen.file_url}
-                          alt="Printscreen"
-                          width={64}
-                          height={64}
-                          className="w-16 h-16 object-cover rounded border cursor-pointer hover:opacity-80"
-                          onClick={() => handlePrintscreenView(printscreen)}
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handlePrintscreenView(printscreen)}
-                          title={printscreen.filename}
-                          className="w-16 h-16 flex flex-col items-center justify-center gap-0.5 rounded border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200 hover:opacity-90"
-                        >
-                          <TableCellsIcon className="w-6 h-6 shrink-0" aria-hidden />
-                          <span className="text-[9px] leading-tight px-0.5 max-w-[4rem] truncate">
-                            {isSpreadsheetAttachment(printscreen)
-                              ? printscreen.filename.replace(/\.[^.]+$/, '')
-                              : printscreen.filename}
-                          </span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await SupabaseService.deleteFile(printscreen.id);
-                            setPrintScreens((prev) => prev.filter((p) => p.id !== printscreen.id));
-                          } catch {
-                            console.error('Error deleting printscreen');
-                          }
-                        }}
-                        className="absolute -top-1 -right-1 w-4 h-4 bg-black text-white rounded-full text-xs hover:bg-gray-800 flex items-center justify-center"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-
-                  {pendingPrintscreens.length === 0 && printScreens.length === 0 && (
-                    <div className="text-sm text-gray-400 italic">
-                      Prisegti failą arba Cmd+V į komentaro lauką įklijuoti paveikslėlį
-                    </div>
-                  )}
-                </div>
-              </div>
+              {filesBlock}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Data
-              </label>
-              <input
-                type="date"
-                value={reminderDate}
-                onChange={(e) => setReminderDate(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
-              />
-            </div>
+              {reminderForm}
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Priminimo žinutė
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={reminderMessage}
-                  onChange={(e) => setReminderMessage(e.target.value)}
-                  placeholder="Įveskite priminimo žinutę..."
-                  className="flex-1 min-w-0 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddReminder}
-                  className={modalBtnInline}
-                >
-                  Pridėti
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {reminders.length > 0 && (
-            <div>
-              <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">Priminimai</h3>
-              <div className="space-y-2">
-                {reminders.map((reminder) => (
-                  <div
-                    key={reminder.id}
-                    className="bg-gray-50 dark:bg-gray-700 p-3 rounded-lg flex items-center justify-between"
-                  >
-                    <div>
-                      <div className="text-sm font-medium text-gray-900 dark:text-white">
-                        {new Date(reminder.due_date).toLocaleDateString('lt-LT')}
-                      </div>
-                      <div className="text-sm text-gray-600 dark:text-gray-400">{reminder.title}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteReminder(reminder.id)}
-                      className="text-red-600 hover:text-red-800 text-sm"
-                    >
-                      Ištrinti
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+              {reminderList}
           </>
           ) : null}
         </div>
@@ -2612,6 +4124,24 @@ export function EditOrderModal({
       </div>
       </div>
     </div>
+    {playSandbox && (
+      <OrderMediaCheckModal
+        isOpen={mediaCheckOpen}
+        orderId={order.id}
+        order={order}
+        screenIds={order.screens || []}
+        mediaReceived={!!formData.media_received}
+        onClose={() => setMediaCheckOpen(false)}
+        onMarkMediaReceived={
+          manualMedia
+            ? () => {
+                if (!formData.media_received) handleToggleManualMedia();
+                setMediaCheckOpen(false);
+              }
+            : undefined
+        }
+      />
+    )}
     <OrderAtaskaitaModal
       isOpen={ataskaitaOpen}
       order={order}

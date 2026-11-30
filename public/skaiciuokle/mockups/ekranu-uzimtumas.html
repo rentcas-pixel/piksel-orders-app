@@ -1,0 +1,1339 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Maketas — visų ekranų užimtumas</title>
+  <style>
+    :root {
+      --ink: #111827;
+      --muted: #6b7280;
+      --faint: #9ca3af;
+      --line: #e5e7eb;
+      --line-soft: #f3f4f6;
+      --bg: #f3f4f6;
+      --card: #fff;
+      --blue: #2563eb;
+      --today: #eff6ff;
+      --amber: #fcd34d;
+      --sidebar: 216px;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+
+    .app { display: flex; height: 100%; min-width: 1100px; }
+
+    .side {
+      width: var(--sidebar);
+      flex: none;
+      background: #fff;
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      padding: 18px 12px 16px;
+    }
+    .logo {
+      font-weight: 700;
+      font-size: 20px;
+      letter-spacing: -0.03em;
+      padding: 0 10px 18px;
+    }
+    .nav-label {
+      margin: 8px 10px 6px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--faint);
+    }
+    .nav a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 6px;
+      color: #4b5563;
+      text-decoration: none;
+      font-size: 14px;
+    }
+    .nav a.active { background: #f3f4f6; color: var(--ink); font-weight: 600; }
+    .nav a .dot {
+      width: 6px; height: 6px; border-radius: 99px; background: var(--blue); margin-left: auto;
+    }
+    .side-note {
+      margin-top: auto;
+      padding: 10px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+
+    .main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 16px 20px 14px;
+      gap: 12px;
+    }
+    .head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+    h1 { margin: 0; font-size: 22px; letter-spacing: -0.03em; font-weight: 650; }
+
+    .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .seg { display: inline-flex; background: #e5e7eb; border-radius: 8px; padding: 2px; }
+    .seg button {
+      border: 0; background: transparent; border-radius: 6px;
+      padding: 6px 12px; font-size: 13px; color: #374151;
+    }
+    .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+    .nav-date {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 2px;
+    }
+    .nav-date button {
+      width: 28px; height: 28px; border: 0; background: transparent; border-radius: 6px; color: #374151;
+    }
+    .nav-date button:hover { background: var(--line-soft); }
+    .nav-date strong { font-size: 13px; font-weight: 600; min-width: 148px; text-align: center; }
+    .chips { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+    .chips button {
+      border: 1px solid transparent; background: transparent; border-radius: 99px;
+      padding: 4px 10px; font-size: 12.5px; color: #4b5563;
+    }
+    .chips button[aria-pressed="true"] { background: #fff; border-color: var(--line); color: var(--ink); font-weight: 600; }
+    .ghost {
+      height: 32px; border: 1px solid var(--line); background: #fff; border-radius: 8px;
+      padding: 0 10px; font-size: 12.5px; color: #374151;
+    }
+    .ghost[aria-pressed="true"] { background: #111827; color: #fff; border-color: #111827; }
+    .fill-week {
+      margin-left: auto;
+      height: 32px;
+      border: 0;
+      background: #111827;
+      color: #fff;
+      border-radius: 8px;
+      padding: 0 12px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .fill-week[hidden] { display: none; }
+    .weekly-on {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .weekly-on[hidden] { display: none; }
+
+    .norm-note { margin: 8px 2px 0; color: var(--muted); font-size: 12px; }
+
+    .board {
+      flex: 1;
+      min-height: 0;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: auto;
+      container-type: inline-size;
+    }
+    .cols {
+      --col: max(36px, calc((100cqi - 188px) / 21));
+      display: grid;
+      grid-template-columns: 188px repeat(var(--n), var(--col));
+      width: calc(188px + var(--n) * var(--col));
+      min-width: calc(188px + var(--n) * var(--col));
+    }
+    .head {
+      position: sticky; top: 0; z-index: 5;
+      background: #fff;
+      border-bottom: 1px solid var(--line);
+    }
+    .corner, .name {
+      position: sticky; left: 0; background: #fff;
+    }
+    .corner {
+      z-index: 6;
+      padding: 8px 12px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--faint);
+      border-right: 1px solid var(--line);
+    }
+    .dh {
+      text-align: center;
+      padding: 6px 0 7px;
+      font-size: 10px;
+      color: var(--faint);
+      border-left: 1px solid #f3f4f6;
+      line-height: 1.15;
+    }
+    .dh .k { display: block; height: 12px; line-height: 12px; }
+    .dh b { display: block; color: var(--ink); font-size: 12px; font-weight: 600; }
+    .dh.weekend { background: #fafafa; }
+    .dh.today { background: var(--today); box-shadow: inset 0 2px 0 var(--blue); }
+    .dh.today b { color: var(--blue); }
+    .srow { border-top: 1px solid #f3f4f6; }
+    .srow:hover .name { background: #fafafa; }
+    .name {
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 12px;
+      font-size: 13px;
+      border-right: 1px solid var(--line);
+      min-height: 34px;
+    }
+    .name em { font-style: normal; color: var(--faint); font-size: 11px; }
+    .track { grid-column: 2 / -1; position: relative; display: grid; grid-template-columns: repeat(var(--n), 1fr); min-height: 34px; }
+    .bg { border-left: 1px solid #f6f7f8; }
+    .bg.weekend { background: #fcfcfd; }
+    .bg.today { background: #f8fbff; }
+    .bar {
+      position: absolute;
+      top: calc(6px + var(--lane) * 20px);
+      height: 16px;
+      left: calc(100% * var(--a) / var(--n) + 2px);
+      width: calc(100% * var(--w) / var(--n) - 4px);
+      border: 0;
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--c) 16%, white);
+      box-shadow: inset 3px 0 var(--c), inset 0 0 0 1px color-mix(in srgb, var(--c) 28%, white);
+      color: #1f2937;
+      font-size: 11px;
+      line-height: 16px;
+      text-align: left;
+      padding: 0 6px 0 8px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .bar.draft {
+      background: repeating-linear-gradient(-45deg, #f9fafb, #f9fafb 3px, #d1d5db 3px, #d1d5db 6px);
+      box-shadow: inset 3px 0 #4b5563, inset 0 0 0 1px #9ca3af;
+      color: #1f2937;
+    }
+    .live-dot {
+      display: inline-block;
+      width: 6px; height: 6px; border-radius: 99px;
+      background: #16a34a; margin-right: 4px; vertical-align: 1px;
+    }
+
+    .cell {
+      border: 0;
+      border-left: 1px solid #f3f4f6;
+      background: #fff;
+      min-height: 36px;
+      position: relative;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .cell.weekend { --base: #fafafa; background: #fafafa; }
+    .cell.avg {
+      background: var(--base, #fff);
+      font-variant-numeric: tabular-nums;
+    }
+    .cell.avg.low, .cell.avg.empty, .cell.hcell.high { cursor: pointer; }
+    .cell.avg.low { background: #2563eb; }
+    .cell.avg.high { background: #dc2626; }
+    .cell.avg.low .num,
+    .cell.avg.high .num { color: #fff; font-weight: 700; }
+    .cell.avg.empty {
+      background: var(--base, #fff);
+      box-shadow: inset 0 0 0 2px #16a34a;
+    }
+    .cell.avg.empty .num { color: #15803d; font-weight: 700; }
+    .cell.picked { outline: 2px solid #111827; outline-offset: -2px; z-index: 1; }
+    .badge {
+      margin-left: auto;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 99px;
+      background: #111827;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .day-avg {
+      margin-left: auto;
+      flex: none;
+      font-size: 13px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: #111827;
+    }
+    .meter {
+      position: absolute; left: 3px; right: 3px; bottom: 3px;
+      height: calc((100% - 6px) * var(--fill));
+      border-radius: 3px;
+      background: color-mix(in srgb, #d97706 calc(28% + var(--fill) * 55%), white);
+    }
+    .cell .num {
+      position: relative;
+      z-index: 1;
+      font-size: 12px;
+      font-weight: 650;
+      color: #1f2937;
+    }
+    .hcell { min-height: 36px; }
+    .one {
+      position: absolute; inset: 4px 3px;
+      border-radius: 3px;
+      background: color-mix(in srgb, var(--c) 55%, white);
+    }
+    .stack {
+      position: absolute; inset: 5px 3px;
+      display: flex; gap: 2px;
+    }
+    .stack i { flex: 1; border-radius: 2px; display: block; }
+
+    .empty-note {
+      padding: 48px 20px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .pop {
+      position: fixed;
+      z-index: 20;
+      width: 280px;
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      box-shadow: 0 12px 40px rgba(17,24,39,.14);
+      padding: 10px 12px 8px;
+      pointer-events: none;
+    }
+    .pop[hidden] { display: none; }
+    .pop .k { font-size: 11px; color: var(--faint); letter-spacing: .03em; text-transform: uppercase; }
+    .pop h3 { margin: 2px 0 8px; font-size: 14px; }
+    .pop .line { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-top: 1px solid #f3f4f6; font-size: 12.5px; }
+    .pop .mark { width: 8px; height: 8px; border-radius: 2px; margin-top: 4px; flex: none; }
+    .pop .avg-line { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 8px; }
+    .pop .avg-line b { font-size: 22px; letter-spacing: -0.03em; }
+    .pop .avg-line span { color: var(--muted); font-size: 12px; }
+    .pop .sub { color: var(--muted); display: block; margin-top: 1px; }
+    .warn { color: #b45309; }
+
+    body.drawer-open .main { margin-right: 380px; }
+    .drawer {
+      position: fixed;
+      top: 0; right: 0; bottom: 0;
+      width: 380px;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      background: #fff;
+      border-left: 1px solid var(--line);
+      box-shadow: -16px 0 40px rgba(17, 24, 39, .08);
+      padding: 18px 18px 16px;
+    }
+    .drawer[hidden] { display: none !important; }
+    .drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .drawer-head .k { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+    .drawer-head h2 { margin: 2px 0 0; font-size: 18px; letter-spacing: -0.03em; }
+    .icon-x {
+      width: 28px; height: 28px; border: 0; background: transparent; border-radius: 6px;
+      font-size: 20px; line-height: 1; color: #4b5563;
+    }
+    .icon-x:hover { background: var(--line-soft); }
+    .drawer-gap { margin: 14px 0 0; font-size: 13.5px; line-height: 1.45; color: #374151; }
+    .slot-list { list-style: none; margin: 12px 0 0; padding: 0; overflow: auto; max-height: 180px; }
+    .slot-list[hidden] { display: none; }
+    .slot-list li {
+      display: flex; align-items: center; gap: 8px;
+      padding: 7px 0;
+      border-top: 1px solid var(--line-soft);
+      font-size: 13px;
+    }
+    .slot-list .who { min-width: 0; }
+    .slot-list .who b { display: block; font-weight: 600; }
+    .slot-list .who span { color: var(--muted); font-size: 12px; }
+    .slot-list .gap { margin-left: auto; color: var(--blue); font-variant-numeric: tabular-nums; font-weight: 650; }
+    .slot-x { border: 0; background: transparent; color: var(--faint); font-size: 16px; padding: 0 2px; }
+    .text-btn {
+      align-self: flex-start;
+      margin-top: 8px;
+      border: 0; background: transparent;
+      padding: 0;
+      color: var(--blue);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .text-btn[hidden] { display: none; }
+    .clip-label {
+      margin: 18px 0 8px;
+      font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint);
+    }
+    .stage {
+      margin-bottom: 8px;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #111827;
+      aspect-ratio: 2 / 1;
+    }
+    .stage[hidden] { display: none; }
+    .stage svg { display: block; width: 100%; height: 100%; }
+    .clips {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: auto;
+      max-height: 248px;
+    }
+    .clip {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      text-align: left;
+      border: 0;
+      border-bottom: 1px solid var(--line-soft);
+      border-radius: 0;
+      background: #fff;
+      padding: 8px;
+      font-size: 13px;
+      font-weight: 450;
+    }
+    .clip:last-child { border-bottom: 0; }
+    .clip[aria-pressed="true"] { background: #f3f4f6; box-shadow: inset 3px 0 #111827; }
+    .thumb {
+      width: 96px;
+      height: 48px;
+      flex: none;
+      border-radius: 4px;
+      overflow: hidden;
+      background: #e5e7eb;
+    }
+    .thumb svg { display: block; width: 100%; height: 100%; }
+    .clip .meta { min-width: 0; }
+    .clip .meta b {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .clip small { display: block; color: var(--muted); font-weight: 450; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .clip .here { color: #b45309; font-weight: 650; }
+    .clip-note { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; color: #374151; }
+    .clip-note[hidden] { display: none; }
+    .file-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-top: 8px; padding: 8px 10px;
+      border: 1px dashed var(--line); border-radius: 8px;
+      font-size: 13px; color: var(--muted);
+    }
+    .file-row[hidden] { display: none; }
+    .file-row button {
+      border: 1px solid var(--line); background: #fff; border-radius: 6px;
+      height: 28px; padding: 0 8px; font-size: 12.5px;
+    }
+    .locked { margin-top: 16px; border-top: 1px solid var(--line-soft); }
+    .locked div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+    .locked span { color: var(--muted); }
+    .locked b { font-weight: 600; text-align: right; }
+    .weekly {
+      display: flex; gap: 8px; align-items: flex-start;
+      margin-top: 14px;
+      font-size: 13px; line-height: 1.4; color: #374151;
+    }
+    .weekly input { margin-top: 2px; }
+    .put {
+      margin-top: auto;
+      height: 38px;
+      border: 0; border-radius: 8px;
+      background: #111827; color: #fff;
+      font-size: 14px; font-weight: 600;
+    }
+    .put:disabled { background: #e5e7eb; color: #9ca3af; }
+    #add-box[hidden], #move-box[hidden] { display: none; }
+    #move-box { margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="side">
+      <div class="logo">Piksel</div>
+      <div class="nav-label">Darbas</div>
+      <nav class="nav">
+        <a href="#uzsakymai">Užsakymai</a>
+        <a class="active" href="#uzimtumas">Užimtumas <span class="dot"></span></a>
+        <a href="#stebejimas">Stebėjimas</a>
+        <a href="#devices">Devices</a>
+        <a href="#media">Media</a>
+        <a href="#katalogas">Katalogas</a>
+      </nav>
+      <p class="side-note">Tik paprasti Piksel ekranai, be viadukų. Skaičiai sugalvoti. Naujas užsakymas išlygina to ekrano valandas.</p>
+    </aside>
+    <main class="main">
+      <div class="head-row">
+        <h1>Ekranų užimtumas</h1>
+      </div>
+      <div class="tools">
+        <div class="seg" id="views" role="tablist">
+          <button type="button" data-view="bars" aria-pressed="true">Savaitė</button>
+          <button type="button" data-view="day" aria-pressed="false">Valandos</button>
+        </div>
+        <div class="nav-date">
+          <button type="button" id="prev" aria-label="Ankstesnis">‹</button>
+          <strong id="when"></strong>
+          <button type="button" id="next" aria-label="Kitas">›</button>
+        </div>
+        <button type="button" class="ghost" id="today">Šiandien</button>
+        <div class="chips" id="cities"></div>
+        <button type="button" class="ghost" id="free" aria-pressed="false">Yra laisvų valandų</button>
+        <span class="weekly-on" id="weekly-on" hidden></span>
+        <button type="button" class="fill-week" id="fill-week" hidden>Užpildyti savaitę</button>
+      </div>
+      <div class="board" id="board"></div>
+      <p class="norm-note">Norma = ekrano mediana per rodomą laikotarpį (darbo dienos ir savaitgalis atskirai). Mėlyną užpildai, iš raudonos valandos klipą perkelti. Pavyzdžiai sugalvoti.</p>
+    </main>
+  </div>
+  <div class="pop" id="pop" hidden></div>
+  <aside class="drawer" id="drawer" hidden>
+    <div class="drawer-head">
+      <div>
+        <div class="k" id="drawer-k">Užpildyti</div>
+        <h2 id="drawer-title">Langeliai</h2>
+      </div>
+      <button type="button" class="icon-x" id="drawer-close" aria-label="Uždaryti">×</button>
+    </div>
+    <p class="drawer-gap" id="drawer-gap"></p>
+    <ul class="slot-list" id="slot-list"></ul>
+    <button type="button" class="text-btn" id="add-all">Pažymėti visus mėlynus</button>
+    <div id="add-box">
+    <div class="clip-label">Media</div>
+    <div class="stage" id="clip-stage" hidden></div>
+    <div class="clips" id="clips"></div>
+    <div class="file-row" id="file-row" hidden>
+      <span id="file-name">Failas nepasirinktas</span>
+      <button type="button" id="pick-file">Pasirinkti</button>
+    </div>
+    <p class="clip-note" id="clip-note" hidden></p>
+    <div class="locked">
+      <div><span>Ekranas</span><b id="lock-screen"></b></div>
+      <div><span>Laikotarpis</span><b id="lock-when"></b></div>
+    </div>
+    <label class="weekly"><input type="checkbox" id="weekly" /> Kartą per savaitę užpildyti naujas spragas šiuo klipu</label>
+    </div>
+    <div id="move-box" hidden>
+      <div class="clip-label">Laisvesnės valandos</div>
+      <div class="clips" id="move-hours"></div>
+    </div>
+    <button type="button" class="put" id="put" disabled>Įdėti</button>
+  </aside>
+  <script>
+    const TODAY = '2026-11-13';
+    const WEEKDAYS = ['Pr', 'An', 'Tr', 'Kt', 'Pn', 'Št', 'Sk'];
+    const CITIES = ['Vilnius', 'Kaunas'];
+    const PRESETS = {
+      full: { label: '6–22', hours: [6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22] },
+      day: { label: '8–18', hours: [8,9,10,11,12,13,14,15,16,17,18] },
+      peak: { label: '7–10 ir 16–20', hours: [7,8,9,10,16,17,18,19,20] },
+      evening: { label: '17–22', hours: [17,18,19,20,21,22] },
+      slice: { label: '6–13', hours: [6,7,8,9,10,11,12,13] },
+    };
+    const SCREENS = [
+      ['Vilnius','Panorama',0,8.2],
+      ['Vilnius','Laisvės kelias',0,7.4],
+      ['Vilnius','Narbuto žiedas',0,6.1],
+      ['Vilnius','Justiniškės',0,5.4,1],
+      ['Vilnius','Kareivių',0,4.8,1],
+      ['Vilnius','Compensa',0,10.2],
+      ['Vilnius','Mada',0,6.8],
+      ['Vilnius','Senukai',0,7.9],
+      ['Vilnius','Nordika',0,3.6,1],
+      ['Vilnius','Kalvarijų',0,8.7],
+      ['Vilnius','Ateities',0,4.2,1],
+      ['Vilnius','Riomerio',0,9.5],
+      ['Kaunas','Urmas',0,7],
+      ['Kaunas','Taikos',0,5.8],
+    ].map(([city, name, via, base, openEvening]) => ({
+      city, name, via: !!via, base, openEvening: !!openEvening, key: city + '|' + name,
+    }));
+
+    const MEDIA = [
+      { id: 'piksel', kind: 'house', name: 'Piksel namų reklama', from: '2026-01-01', to: '2026-12-31', screens: [] },
+      { id: 'ritmas', kind: 'filler', name: 'Miesto ritmas', from: '2026-11-01', to: '2026-11-30', screens: [] },
+      { id: 'nemuno', kind: 'client', name: 'Nemuno kryptis', from: '2026-11-09', to: '2026-11-30', screens: ['Panorama', 'Laisvės kelias'] },
+      { id: 'compensa', kind: 'client', name: 'Compensa', from: '2026-11-10', to: '2026-11-24', screens: ['Compensa', 'Mada'] },
+      { id: 'senukai', kind: 'client', name: 'Senukai', from: '2026-11-09', to: '2026-11-22', screens: ['Senukai'] },
+      { id: 'ozo', kind: 'client', name: 'Ozo nuoma', from: '2026-11-12', to: '2026-11-18', screens: ['Narbuto žiedas', 'Justiniškės'] },
+      { id: 'akropolis', kind: 'client', name: 'Akropolis', from: '2026-10-01', to: '2026-10-31', screens: ['Urmas'] },
+      { id: 'upload', kind: 'new', name: 'Įkelti naują failą', from: '', to: '', screens: [] },
+    ];
+    function poster(id) {
+      const frame = (bg, word, ink) =>
+        `<svg viewBox="0 0 320 160" xmlns="http://www.w3.org/2000/svg"><rect width="320" height="160" fill="${bg}"/><text x="20" y="98" fill="${ink}" font-family="Inter,sans-serif" font-size="40" font-weight="700">${word}</text></svg>`;
+      const frames = {
+        piksel: frame('#111827', 'Piksel', '#fff'),
+        ritmas: `<svg viewBox="0 0 320 160" xmlns="http://www.w3.org/2000/svg"><rect width="320" height="160" fill="#1e3a8a"/><rect x="24" y="78" width="28" height="82" fill="#f59e0b"/><rect x="64" y="48" width="28" height="112" fill="#fff"/><rect x="104" y="64" width="28" height="96" fill="#93c5fd"/><rect x="144" y="36" width="28" height="124" fill="#f59e0b"/><rect x="184" y="70" width="28" height="90" fill="#fff"/><text x="228" y="96" fill="#fff" font-family="Inter,sans-serif" font-size="28" font-weight="700">Ritmas</text></svg>`,
+        nemuno: `<svg viewBox="0 0 320 160" xmlns="http://www.w3.org/2000/svg"><rect width="320" height="160" fill="#14532d"/><path d="M0 110 C80 70 140 140 220 90 C270 60 300 80 320 70 V160 H0 Z" fill="#86efac"/><text x="20" y="58" fill="#fff" font-family="Inter,sans-serif" font-size="36" font-weight="700">Nemunas</text></svg>`,
+        compensa: frame('#1d4ed8', 'Compensa', '#fff'),
+        senukai: frame('#ea580c', 'Senukai', '#fff'),
+        ozo: `<svg viewBox="0 0 320 160" xmlns="http://www.w3.org/2000/svg"><rect width="320" height="160" fill="#78350f"/><rect x="36" y="48" width="90" height="112" fill="#fde68a"/><rect x="140" y="28" width="70" height="132" fill="#fff"/><rect x="224" y="64" width="60" height="96" fill="#fcd34d"/><text x="48" y="42" fill="#fff" font-family="Inter,sans-serif" font-size="22" font-weight="700">Ozo</text></svg>`,
+        akropolis: frame('#9f1239', 'Akropolis', '#fff'),
+        upload: `<svg viewBox="0 0 320 160" xmlns="http://www.w3.org/2000/svg"><rect width="320" height="160" fill="#f3f4f6"/><rect x="16" y="16" width="288" height="128" fill="none" stroke="#9ca3af" stroke-width="3" stroke-dasharray="8 6"/><text x="108" y="96" fill="#6b7280" font-family="Inter,sans-serif" font-size="42" font-weight="600">+</text></svg>`,
+      };
+      return frames[id] || frames.upload;
+    }
+    const state = {
+      view: 'bars',
+      barsStart: '2026-11-09',
+      day: TODAY,
+      city: 'Visi',
+      onlyFree: false,
+      fills: {},
+      picked: new Set(),
+      drawer: false,
+      clip: '',
+      fileName: '',
+      repeat: false,
+      weekly: null,
+      balanced: {},
+      moves: {},
+      mode: 'add',
+      moveFrom: null,
+      moveTo: null,
+    };
+    const SWING = new Set(['Narbuto žiedas', 'Mada', 'Taikos']);
+
+    const board = document.getElementById('board');
+    const pop = document.getElementById('pop');
+
+    function parse(iso) {
+      const [y, m, d] = iso.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+    function fmt(dt) {
+      return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+    }
+    function addDays(iso, n) {
+      const dt = parse(iso);
+      dt.setDate(dt.getDate() + n);
+      return fmt(dt);
+    }
+    function daysFrom(start, count) {
+      return Array.from({ length: count }, (_, i) => addDays(start, i));
+    }
+    function wd(iso) { const js = parse(iso).getDay(); return js === 0 ? 6 : js - 1; }
+    function isWeekend(iso) { const d = wd(iso); return d >= 5; }
+    function short(iso) { return iso.slice(5); }
+    function labelRange(a, b) { return short(a) + ' — ' + short(b); }
+
+    const BARS_DAYS = 17;
+    function visibleDays() {
+      if (state.view === 'day') return [state.day];
+      return daysFrom(state.barsStart, BARS_DAYS);
+    }
+    const PEAK_ORDER = [2, 3, 4, 10, 11, 12, 1, 5, 9, 13, 0, 6, 8, 14, 7, 15, 16];
+    const SPIKES = {
+      'Vilnius|Panorama|2026-11-20': 9.8,
+      'Vilnius|Narbuto žiedas|2026-11-16': 1.4,
+      'Vilnius|Narbuto žiedas|2026-11-17': 1.9,
+      'Vilnius|Kareivių|2026-11-18': 0,
+      'Kaunas|Urmas|2026-11-12': 2.1,
+    };
+    function balanceKey(screen, iso) { return screen.key + '|' + iso; }
+    function isBalanced(screen, iso) { return !!state.balanced[balanceKey(screen, iso)]; }
+    function isSwing(screen, iso) {
+      return SWING.has(screen.name) && SPIKES[screen.key + '|' + iso] == null && !isBalanced(screen, iso);
+    }
+    function spreadEven(sumTarget) {
+      const floor = Math.floor(sumTarget / 17);
+      const extra = sumTarget - floor * 17;
+      const counts = Array(17).fill(floor);
+      for (let i = 0; i < extra; i++) counts[i] += 1;
+      return counts;
+    }
+    function spreadSwing(sumTarget, center) {
+      const low = Math.max(0, center - 2);
+      const high = center + 2;
+      const counts = Array.from({ length: 17 }, (_, i) => (i % 2 ? high : low));
+      let diff = sumTarget - counts.reduce((sum, n) => sum + n, 0);
+      for (let idx = 16; idx >= 0 && diff !== 0; idx--) {
+        if (diff > 0 && counts[idx] < center) {
+          const add = Math.min(diff, center - counts[idx]);
+          counts[idx] += add;
+          diff -= add;
+        } else if (diff < 0 && counts[idx] > center) {
+          const sub = Math.min(-diff, counts[idx] - center);
+          counts[idx] -= sub;
+          diff += sub;
+        }
+      }
+      let i = 16;
+      let guard = 0;
+      while (diff !== 0 && guard < 800) {
+        if (diff > 0 && counts[i] < high) { counts[i] += 1; diff -= 1; }
+        else if (diff < 0 && counts[i] > low) { counts[i] -= 1; diff += 1; }
+        i = (i + 16) % 17;
+        guard += 1;
+      }
+      return counts;
+    }
+    function hourPattern(screen, iso) {
+      const spike = SPIKES[screen.key + '|' + iso];
+      let wanted;
+      if (spike != null) wanted = spike;
+      else {
+        const weekend = isWeekend(iso) ? -1.3 : 0;
+        const dayNum = Number(iso.slice(8));
+        const wobble = ((dayNum * 3 + screen.name.length) % 5) * 0.25 - 0.5;
+        wanted = Math.max(0, screen.base + weekend + wobble);
+      }
+      if (wanted <= 0) return Array(17).fill(0);
+      const sumTarget = Math.round(wanted * 17);
+      let counts;
+      if (isBalanced(screen, iso)) counts = spreadEven(sumTarget);
+      else if (isSwing(screen, iso)) counts = spreadSwing(sumTarget, Math.max(2, Math.round(screen.base)));
+      else {
+        const floor = Math.floor(sumTarget / 17);
+        const extra = sumTarget - floor * 17;
+        counts = Array(17).fill(floor);
+        for (let i = 0; i < extra; i++) counts[PEAK_ORDER[i % 17]] += 1;
+      }
+      if (spike == null && screen.openEvening) {
+        for (let i = 12; i < 17; i++) counts[i] = 0;
+      }
+      return counts;
+    }
+    function hourCount(screen, iso, hour) {
+      return hourPattern(screen, iso)[hour - 6] || 0;
+    }
+    function dayAvg(screen, iso) {
+      const counts = hourPattern(screen, iso);
+      return counts.reduce((sum, n) => sum + n, 0) / counts.length;
+    }
+    function formatAvg(n) {
+      if (n <= 0) return '';
+      const r = Math.round(n * 10) / 10;
+      return (Number.isInteger(r) ? String(r) : r.toFixed(1)).replace('.', ',');
+    }
+    function slotId(screen, iso, hour) {
+      return hour == null
+        ? 'd|' + screen.key + '|' + iso
+        : 'h|' + screen.key + '|' + iso + '|' + hour;
+    }
+    function parseSlot(id) {
+      const p = id.split('|');
+      const screen = SCREENS.find((s) => s.key === p[1] + '|' + p[2]);
+      return { id, kind: p[0], screen, iso: p[3], hour: p[0] === 'h' ? Number(p[4]) : null };
+    }
+    function shownHour(screen, iso, hour) {
+      const id = slotId(screen, iso, hour);
+      const hourFill = state.fills[id];
+      const dayFill = state.fills[slotId(screen, iso)];
+      const delta = state.moves[id] || 0;
+      if (hourFill?.filler || dayFill?.filler) {
+        if (screen.openEvening && hour >= 18) return 0;
+        const base = (isBalanced(screen, iso) || isSwing(screen, iso))
+          ? Math.round(dayNorm(screen, iso))
+          : hourNorm(screen, iso, hour);
+        return Math.max(0, base + delta);
+      }
+      let value = hourCount(screen, iso, hour);
+      if (hourFill) value += hourFill.extra || 0;
+      else if (dayFill) value += dayFill.extra || 0;
+      return Math.max(0, value + delta);
+    }
+    function shownDay(screen, iso) {
+      const dayFill = state.fills[slotId(screen, iso)];
+      if (dayFill?.filler) return dayNorm(screen, iso);
+      const hours = PRESETS.full.hours;
+      if (hours.some((h) => state.fills[slotId(screen, iso, h)])) {
+        return hours.reduce((sum, h) => sum + shownHour(screen, iso, h), 0) / hours.length;
+      }
+      return dayAvg(screen, iso) + (dayFill?.extra || 0);
+    }
+    function screenList() {
+      return SCREENS.filter((s) => {
+        if (state.city !== 'Visi' && s.city !== state.city) return false;
+        if (!state.onlyFree) return true;
+        return visibleDays().some((iso) => hourPattern(s, iso).some((n) => n === 0));
+      });
+    }
+
+    function bindPop(el, html) {
+      el.addEventListener('mouseenter', (e) => openPop(html, e.clientX, e.clientY));
+      el.addEventListener('mousemove', (e) => movePop(e.clientX, e.clientY));
+      el.addEventListener('mouseleave', closePop);
+    }
+    function openPop(html, x, y) {
+      if (state.drawer) return;
+      pop.hidden = false;
+      pop.innerHTML = html;
+      movePop(x, y);
+    }
+    function movePop(x, y) {
+      const w = pop.offsetWidth, h = pop.offsetHeight;
+      let left = x + 14, top = y + 16;
+      if (left + w > innerWidth - 8) left = x - w - 14;
+      if (top + h > innerHeight - 8) top = y - h - 12;
+      pop.style.left = Math.max(8, left) + 'px';
+      pop.style.top = Math.max(8, top) + 'px';
+    }
+    function closePop() { pop.hidden = true; }
+
+    function median(values) {
+      if (!values.length) return 0;
+      const sorted = [...values].sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    }
+    function normWindow() { return daysFrom(state.barsStart, BARS_DAYS); }
+    function sameKind(iso) {
+      const weekend = isWeekend(iso);
+      return normWindow().filter((d) => isWeekend(d) === weekend);
+    }
+    function dayNorm(screen, iso) {
+      return median(sameKind(iso).map((d) => dayAvg(screen, d)));
+    }
+    function hourNorm(screen, iso, hour) {
+      return median(sameKind(iso).map((d) => hourCount(screen, d, hour)));
+    }
+    function classifyDay(value, norm) {
+      if (value <= 0 && norm >= 2) return 'empty';
+      if (value > 0 && norm - value >= 2.5) return 'low';
+      if (value - norm >= 1.5) return 'high';
+      return '';
+    }
+    function classifyHour(value, norm) {
+      if (value <= 0 && norm >= 3) return 'empty';
+      if (value > 0 && norm - value >= 3) return 'low';
+      if (value - norm >= 2) return 'high';
+      return '';
+    }
+    function normForHour(screen, iso, hour) {
+      if (screen.openEvening && hour >= 18 && SPIKES[screen.key + '|' + iso] == null) return 0;
+      if (isBalanced(screen, iso) || SWING.has(screen.name)) return dayNorm(screen, iso);
+      return hourNorm(screen, iso, hour);
+    }
+    function classifyShownHour(screen, iso, hour, value) {
+      const norm = normForHour(screen, iso, hour);
+      if (!(SWING.has(screen.name) || isBalanced(screen, iso))) return classifyHour(value, norm);
+      if (value <= 0 && norm >= 2) return 'empty';
+      if (value > 0 && norm - value >= 1.5) return 'low';
+      if (value - norm >= 1.5) return 'high';
+      return '';
+    }
+    function popHtml(title, kicker, avg, detail, band, norm) {
+      const avgLine = avg > 0
+        ? `<div class="avg-line"><b>${formatAvg(avg)}</b><span>vid. kampanijų / val.</span></div>`
+        : '<div class="line">0</div>';
+      const flag = band === 'high'
+        ? '<div class="line">Aukščiau normos.</div>'
+        : band === 'low'
+          ? '<div class="line">Žemiau normos.</div>'
+          : band === 'empty'
+            ? '<div class="line">Nulis, nors paprastai užimta.</div>'
+            : '';
+      const normLine = `<div class="line">Norma ${formatAvg(norm) || '0'}.</div>`;
+      const extra = detail ? `<div class="line">${detail}</div>` : '';
+      return `<div class="k">${kicker}</div><h3>${title}</h3>${avgLine}${normLine}${flag}${extra}<div class="line"><span class="sub">Sugalvotas skaičius. Ekrano savininkas — Piksel.</span></div>`;
+    }
+
+    function paintChrome(days) {
+      const end = days[days.length - 1];
+      document.getElementById('when').textContent = state.view === 'day'
+        ? WEEKDAYS[wd(state.day)] + ' ' + short(state.day)
+        : labelRange(days[0], end);
+
+      document.querySelectorAll('#views button').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b.dataset.view === state.view));
+      });
+      document.getElementById('free').setAttribute('aria-pressed', String(state.onlyFree));
+      const gaps = gapList();
+      const fillBtn = document.getElementById('fill-week');
+      fillBtn.hidden = gaps.length === 0;
+      fillBtn.textContent = state.view === 'day' ? 'Užpildyti dieną' : 'Užpildyti savaitę';
+      const weekly = document.getElementById('weekly-on');
+      weekly.hidden = !state.weekly;
+      weekly.textContent = state.weekly ? 'Kas savaitę · ' + state.weekly.name : '';
+    }
+    function gapAmount(value, norm) {
+      return Math.max(1, Math.round(norm - value));
+    }
+    function dayGap(screen, iso) {
+      const value = shownDay(screen, iso);
+      const norm = dayNorm(screen, iso);
+      const band = classifyDay(value, norm);
+      if (band !== 'low' && band !== 'empty') return null;
+      return {
+        id: slotId(screen, iso),
+        screen, iso, hour: null, value, norm, band,
+        label: screen.name,
+        when: WEEKDAYS[wd(iso)] + ' ' + short(iso),
+        miss: band === 'empty' ? 'tuščia' : '−' + gapAmount(value, norm),
+      };
+    }
+    function hourGap(screen, iso, hour) {
+      const value = shownHour(screen, iso, hour);
+      const norm = normForHour(screen, iso, hour);
+      const band = classifyShownHour(screen, iso, hour, value);
+      if (band !== 'low' && band !== 'empty') return null;
+      return {
+        id: slotId(screen, iso, hour),
+        screen, iso, hour, value, norm, band,
+        label: screen.name,
+        when: hour + ':00',
+        miss: band === 'empty' ? 'tuščia' : '−' + gapAmount(value, norm),
+      };
+    }
+    function gapList() {
+      const screens = screenList();
+      if (state.view === 'day') {
+        const out = [];
+        screens.forEach((s) => {
+          PRESETS.full.hours.forEach((h) => {
+            const gap = hourGap(s, state.day, h);
+            if (gap) out.push(gap);
+          });
+        });
+        return out;
+      }
+      const out = [];
+      screens.forEach((s) => {
+        visibleDays().forEach((iso) => {
+          const gap = dayGap(s, iso);
+          if (gap) out.push(gap);
+        });
+      });
+      return out;
+    }
+    function langeliu(n) {
+      const m = n % 10;
+      const teen = n % 100;
+      if (m === 1 && teen !== 11) return n + ' langelis';
+      if (m >= 2 && m <= 9 && (teen < 11 || teen > 19)) return n + ' langeliai';
+      return n + ' langelių';
+    }
+    function paintMove() {
+      const from = parseSlot(state.moveFrom);
+      document.getElementById('add-box').hidden = true;
+      document.getElementById('move-box').hidden = false;
+      document.getElementById('drawer-k').textContent = 'Perkelti';
+      document.getElementById('drawer-title').textContent = from.screen.name;
+      document.getElementById('slot-list').hidden = true;
+      document.getElementById('add-all').hidden = true;
+      const fromVal = shownHour(from.screen, from.iso, from.hour);
+      document.getElementById('drawer-gap').textContent = from.hour + ':00 turi ' + (formatAvg(fromVal) || '0') + ' klipus. Perkėlus į laisvesnę valandą, abi susilygina.';
+      const hours = PRESETS.full.hours
+        .filter((h) => h !== from.hour)
+        .map((h) => ({ h, v: shownHour(from.screen, from.iso, h) }))
+        .filter((x) => x.v < fromVal)
+        .sort((a, b) => a.v - b.v || a.h - b.h);
+      document.getElementById('move-hours').innerHTML = hours.length
+        ? hours.map((x) => {
+          const id = slotId(from.screen, from.iso, x.h);
+          return `<button type="button" class="clip" data-move="${id}" aria-pressed="${id === state.moveTo}"><span class="meta"><b>${x.h}:00</b><small>${formatAvg(x.v) || '0'} klipai</small></span></button>`;
+        }).join('')
+        : '<p class="clip-note">Nėra laisvesnės valandos.</p>';
+      const put = document.getElementById('put');
+      put.textContent = 'Perkelti';
+      put.disabled = !state.moveTo;
+    }
+    function paintDrawer() {
+      const drawer = document.getElementById('drawer');
+      drawer.hidden = !state.drawer;
+      document.body.classList.toggle('drawer-open', state.drawer);
+      if (!state.drawer) return;
+      if (state.mode === 'move' && state.moveFrom) { paintMove(); return; }
+      document.getElementById('add-box').hidden = false;
+      document.getElementById('move-box').hidden = true;
+      document.getElementById('drawer-k').textContent = 'Užpildyti';
+      document.getElementById('put').textContent = 'Įdėti';
+      const slots = [...state.picked].map(parseSlot).filter((s) => s.screen);
+      const title = document.getElementById('drawer-title');
+      const gapText = document.getElementById('drawer-gap');
+      if (slots.length === 1) {
+        const s = slots[0];
+        title.textContent = s.screen.name;
+        const live = s.hour == null ? dayGap(s.screen, s.iso) : hourGap(s.screen, s.iso, s.hour);
+        if (live && live.band === 'empty') {
+          const when = s.hour == null ? 'Ta diena tuščia' : 'Ši valanda tuščia';
+          gapText.textContent = when + ', nors paprastai užimta. Norma ' + (formatAvg(live.norm) || '0') + '.';
+        } else if (live) {
+          const n = gapAmount(live.value, live.norm);
+          const word = n === 1 ? 'kampanijos' : 'kampanijų';
+          const tail = s.hour == null ? ' per valandą' : ' šią valandą';
+          gapText.textContent = 'Trūksta apie ' + n + ' ' + word + tail + '.';
+        } else gapText.textContent = '';
+      } else {
+        title.textContent = langeliu(slots.length);
+        gapText.textContent = 'Sąraše tik tie Media klipai, kurių laikotarpis dengia pažymėtas dienas.';
+      }
+      const list = document.getElementById('slot-list');
+      list.hidden = slots.length < 2;
+      list.innerHTML = slots.map((s) => {
+        const live = s.hour == null ? dayGap(s.screen, s.iso) : hourGap(s.screen, s.iso, s.hour);
+        const when = s.hour == null ? WEEKDAYS[wd(s.iso)] + ' ' + short(s.iso) : WEEKDAYS[wd(s.iso)] + ' ' + short(s.iso) + ' · ' + s.hour + ':00';
+        const miss = live ? (live.band === 'empty' ? 'tuščia' : '−' + gapAmount(live.value, live.norm)) : '';
+        return `<li><div class="who"><b>${s.screen.name}</b><span>${when}</span></div><span class="gap">${miss}</span><button type="button" class="slot-x" data-drop="${s.id}" aria-label="Nuimti">×</button></li>`;
+      }).join('');
+      const gaps = gapList();
+      const addAll = document.getElementById('add-all');
+      addAll.hidden = gaps.every((g) => state.picked.has(g.id));
+      const clips = mediaFor(slots);
+      const stage = document.getElementById('clip-stage');
+      const chosenEarly = MEDIA.find((c) => c.id === state.clip);
+      stage.hidden = !chosenEarly;
+      stage.innerHTML = chosenEarly ? poster(chosenEarly.id) : '';
+      document.getElementById('clips').innerHTML = clips.map((c) => {
+        const meta = clipMeta(c, slots);
+        const here = meta.indexOf('jau sukasi') !== -1;
+        return `<button type="button" class="clip" data-clip="${c.id}" aria-pressed="${c.id === state.clip}"><span class="thumb">${poster(c.id)}</span><span class="meta"><b>${c.name}</b><small class="${here ? 'here' : ''}">${meta}</small></span></button>`;
+      }).join('');
+      const chosen = MEDIA.find((c) => c.id === state.clip);
+      const plan = clipPlan(chosen, slots);
+      const fileRow = document.getElementById('file-row');
+      fileRow.hidden = !chosen || chosen.kind !== 'new';
+      document.getElementById('file-name').textContent = state.fileName || 'Failas nepasirinktas';
+      const note = document.getElementById('clip-note');
+      note.hidden = !plan.note;
+      note.textContent = plan.note;
+      const names = [...new Set(slots.map((s) => s.screen.name))];
+      const dates = [...new Set(slots.map((s) => s.iso))].sort();
+      document.getElementById('lock-screen').textContent = names.length === 0
+        ? '—'
+        : names.length <= 2 ? names.join(', ') : names.length + ' ekranai';
+      document.getElementById('lock-when').textContent = dates.length === 0
+        ? '—'
+        : dates.length === 1
+          ? WEEKDAYS[wd(dates[0])] + ' ' + short(dates[0])
+          : dates.length <= 3
+            ? dates.map((d) => short(d)).join(', ')
+            : dates.length + ' dienos';
+      document.getElementById('weekly').checked = state.repeat;
+      document.getElementById('put').disabled = !plan.canPut;
+    }
+    function mediaFor(slots) {
+      if (!slots.length) return [];
+      const dates = slots.map((s) => s.iso).sort();
+      const from = dates[0];
+      const to = dates[dates.length - 1];
+      const list = MEDIA.filter((c) => c.kind === 'new' || (c.from <= to && c.to >= from));
+      const rank = (c) => {
+        if (c.kind === 'house' || c.kind === 'filler') return 0;
+        if (c.kind === 'new') return 3;
+        const names = new Set(slots.map((s) => s.screen.name));
+        return c.screens.some((n) => names.has(n)) ? 2 : 1;
+      };
+      return list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'lt'));
+    }
+    function clipMeta(c, slots) {
+      if (c.kind === 'new') return 'Naujas failas šioms dienoms';
+      const period = short(c.from) + ' — ' + short(c.to);
+      if (c.kind === 'house' || c.kind === 'filler') return period + ' · užpildančioji';
+      const names = new Set(slots.map((s) => s.screen.name));
+      if (c.screens.some((n) => names.has(n))) return period + ' · jau sukasi čia';
+      return period + (c.screens.length ? ' · ' + c.screens.slice(0, 2).join(', ') : '');
+    }
+    function clipPlan(clip, slots) {
+      if (!clip || !slots.length) return { canPut: false, note: '' };
+      if (clip.kind === 'new' && !state.fileName) {
+        return { canPut: false, note: 'Pasirink failą. Jis bus nauja kampanija šioms dienoms, skaičius pakils vienetu.' };
+      }
+      const level = ' Valandos persiskirsto proporcingai: daugiau į laisvesnes, mažiau į pilnesnes.';
+      if (clip.kind === 'house' || clip.kind === 'filler') {
+        return { canPut: true, note: 'Užpildančioji užima likusią vietą. Langelis tampa įprasto lygio.' + level };
+      }
+      if (clip.kind === 'new') {
+        return { canPut: true, note: 'Naujas failas prisideda kaip viena kampanija. Skaičius pakyla vienetu.' + level };
+      }
+      const names = [...new Set(slots.map((s) => s.screen.name))];
+      const here = names.filter((n) => clip.screens.includes(n));
+      const free = names.filter((n) => !clip.screens.includes(n));
+      if (!free.length) {
+        return { canPut: false, note: 'Jau sukasi šiame ekrane. Bonusas antro karto neįdeda, užimtumas nesikeičia.' };
+      }
+      if (here.length) {
+        return { canPut: true, note: 'Jau sukasi: ' + here.join(', ') + '. Ten nieko nepridėsiu. ' + free.join(', ') + ' gaus vieną papildomą parodymą.' + level };
+      }
+      const where = clip.screens.length ? clip.screens.join(', ') : 'kituose ekranuose';
+      return { canPut: true, note: 'Šiuo laikotarpiu sukasi: ' + where + '. Čia prisidės viena kampanija, failas tas pats. Skaičius pakils vienetu.' + level };
+    }
+    function clearMoves(slot) {
+      const prefix = 'h|' + slot.screen.key + '|' + slot.iso + '|';
+      Object.keys(state.moves).forEach((key) => { if (key.startsWith(prefix)) delete state.moves[key]; });
+    }
+    function markBalanced(slot) {
+      state.balanced[balanceKey(slot.screen, slot.iso)] = true;
+      clearMoves(slot);
+    }
+    function applyClip(slot, clip) {
+      const id = slot.id;
+      if (clip.kind === 'house' || clip.kind === 'filler') {
+        state.fills[id] = { filler: true, extra: 0 };
+        markBalanced(slot);
+        return;
+      }
+      if (clip.kind === 'client' && clip.screens.includes(slot.screen.name)) return;
+      const prev = state.fills[id];
+      if (prev?.filler) return;
+      state.fills[id] = { filler: false, extra: (prev?.extra || 0) + 1 };
+      markBalanced(slot);
+    }
+
+    function fieldCell(key, value, band, attrs, extraClass) {
+      const cls = ['cell', 'avg', band, extraClass || ''].filter(Boolean).join(' ');
+      const text = band === 'empty' ? '0' : value > 0 ? formatAvg(value) : '';
+      const num = text ? `<span class="num">${text}</span>` : '';
+      return `<button type="button" class="${cls}" data-key="${key}" ${attrs}>${num}</button>`;
+    }
+    function headCell(top, bottom, extraClass) {
+      return `<div class="dh ${extraClass || ''}"><span class="k">${top}</span><b>${bottom}</b></div>`;
+    }
+    function headHtml(days, corner) {
+      return `<div class="cols head" style="--n:${days.length}"><div class="corner">${corner}</div>${days.map((iso) => {
+        const cls = [isWeekend(iso) ? 'weekend' : '', iso === TODAY ? 'today' : ''].filter(Boolean).join(' ');
+        return headCell(WEEKDAYS[wd(iso)], iso.slice(8), cls);
+      }).join('')}</div>`;
+    }
+
+    function renderNumberGrid(screens, days) {
+      let html = headHtml(days, 'Ekranas');
+      CITIES.forEach((city) => {
+        const list = screens.filter((s) => s.city === city);
+        if (!list.length) return;
+        list.forEach((s) => {
+          const marked = days.filter((iso) => classifyDay(shownDay(s, iso), dayNorm(s, iso))).length;
+          const badge = marked ? `<span class="badge">${marked}</span>` : '';
+          const cells = days.map((iso) => {
+            const id = slotId(s, iso);
+            const avg = shownDay(s, iso);
+            const band = classifyDay(avg, dayNorm(s, iso));
+            const extra = [isWeekend(iso) ? 'weekend' : '', state.picked.has(id) ? 'picked' : ''].filter(Boolean).join(' ');
+            return fieldCell(s.key, avg, band, `data-iso="${iso}" data-slot="${id}" data-band="${band}"`, extra);
+          }).join('');
+          html += `<div class="cols srow" style="--n:${days.length}"><div class="name"><span>${s.name}</span>${badge}</div>${cells}</div>`;
+        });
+      });
+      board.innerHTML = html || '<div class="empty-note">Nėra ekranų pagal šį filtrą.</div>';
+      board.querySelectorAll('.cell').forEach((el) => {
+        const s = SCREENS.find((x) => x.key === el.dataset.key);
+        const avg = shownDay(s, el.dataset.iso);
+        const norm = dayNorm(s, el.dataset.iso);
+        bindPop(el, popHtml(`${s.name} · ${WEEKDAYS[wd(el.dataset.iso)]} ${short(el.dataset.iso)}`, s.city, avg, '', classifyDay(avg, norm), norm));
+      });
+    }
+    function renderBars(screens, days) { renderNumberGrid(screens, days); }
+
+    function renderDay(screens, day) {
+      const hours = PRESETS.full.hours;
+      const head = `<div class="cols hours head" style="--n:${hours.length}"><div class="corner">Ekranas</div>${hours.map((h) => headCell('val.', h, '')).join('')}</div>`;
+      let html = head;
+      CITIES.forEach((city) => {
+        const list = screens.filter((s) => s.city === city);
+        if (!list.length) return;
+        list.forEach((s) => {
+          const counts = hours.map((h) => shownHour(s, day, h));
+          const bands = counts.map((count, index) => classifyShownHour(s, day, hours[index], count));
+          const marked = bands.filter(Boolean).length;
+          const badge = marked ? `<span class="badge">${marked}</span>` : '';
+          const cells = counts.map((count, index) => {
+            const id = slotId(s, day, hours[index]);
+            const extra = ['hcell', state.picked.has(id) ? 'picked' : ''].filter(Boolean).join(' ');
+            return fieldCell(s.key, count, bands[index], `data-iso="${day}" data-hour="${hours[index]}" data-slot="${id}" data-band="${bands[index]}"`, extra);
+          }).join('');
+          html += `<div class="cols hours srow" style="--n:${hours.length}"><div class="name"><span>${s.name}</span>${badge}</div>${cells}</div>`;
+        });
+      });
+      board.innerHTML = html || '<div class="empty-note">Nėra ekranų pagal šį filtrą.</div>';
+      board.querySelectorAll('.hcell').forEach((el) => {
+        const s = SCREENS.find((x) => x.key === el.dataset.key);
+        const h = Number(el.dataset.hour);
+        const count = shownHour(s, day, h);
+        const norm = normForHour(s, day, h);
+        const jump = isSwing(s, day) ? 'Gretima valanda kitokia. Naujas užsakymas jas sulygina, arba perkelk klipą iš raudonos.' : `${h}:00 — ${formatAvg(count) || '0'} kampanijos`;
+        bindPop(el, popHtml(`${s.name} · ${h}:00`, s.city, count, jump, classifyShownHour(s, day, h, count), norm));
+      });
+    }
+
+    function render() {
+      closePop();
+      const screens = screenList();
+      const days = visibleDays();
+      paintChrome(days);
+      board.style.setProperty('--n', String(state.view === 'day' ? 17 : days.length));
+      if (state.view === 'bars') renderBars(screens, days);
+      else renderDay(screens, state.day);
+      paintDrawer();
+    }
+    function toggleSlot(id) {
+      if (state.picked.has(id)) state.picked.delete(id);
+      else state.picked.add(id);
+      state.drawer = state.picked.size > 0;
+      closePop();
+      render();
+    }
+    function closeDrawer() {
+      state.drawer = false;
+      state.picked.clear();
+      state.mode = 'add';
+      state.moveFrom = null;
+      state.moveTo = null;
+      render();
+    }
+    function clipReady() {
+      const slots = [...state.picked].map(parseSlot).filter((s) => s.screen);
+      return clipPlan(MEDIA.find((c) => c.id === state.clip), slots).canPut;
+    }
+    document.getElementById('views').addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      state.view = btn.dataset.view;
+      state.picked.clear();
+      state.drawer = false;
+      state.mode = 'add';
+      state.moveFrom = null;
+      state.moveTo = null;
+      render();
+    });
+    document.getElementById('prev').addEventListener('click', () => shift(-1));
+    document.getElementById('next').addEventListener('click', () => shift(1));
+    function shift(dir) {
+      if (state.view === 'day') state.day = addDays(state.day, dir);
+      else state.barsStart = addDays(state.barsStart, dir * 7);
+      if (state.mode === 'move') {
+        state.mode = 'add';
+        state.moveFrom = null;
+        state.moveTo = null;
+        state.drawer = false;
+      }
+      render();
+    }
+    document.getElementById('today').addEventListener('click', () => {
+      state.barsStart = '2026-11-09';
+      state.day = TODAY;
+      render();
+    });
+    document.getElementById('free').addEventListener('click', () => {
+      state.onlyFree = !state.onlyFree;
+      render();
+    });
+    const cities = document.getElementById('cities');
+    cities.innerHTML = ['Visi', ...CITIES].map((c) => `<button type="button" data-city="${c}" aria-pressed="${c === 'Visi'}">${c}</button>`).join('');
+    cities.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      state.city = btn.dataset.city;
+      cities.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      render();
+    });
+    board.addEventListener('scroll', closePop);
+    board.addEventListener('click', (e) => {
+      const el = e.target.closest('.cell');
+      if (!el) return;
+      if (el.dataset.hour && el.dataset.band === 'high') {
+        state.mode = 'move';
+        state.moveFrom = el.dataset.slot;
+        state.moveTo = null;
+        state.picked.clear();
+        state.drawer = true;
+        closePop();
+        render();
+        return;
+      }
+      if (el.dataset.band !== 'low' && el.dataset.band !== 'empty') return;
+      state.mode = 'add';
+      state.moveFrom = null;
+      toggleSlot(el.dataset.slot);
+    });
+    document.getElementById('fill-week').addEventListener('click', () => {
+      state.mode = 'add';
+      state.moveFrom = null;
+      state.picked = new Set(gapList().map((g) => g.id));
+      state.drawer = state.picked.size > 0;
+      if (state.drawer && state.weekly && !state.clip) {
+        state.clip = state.weekly.id;
+        state.repeat = true;
+      }
+      closePop();
+      render();
+    });
+    document.getElementById('drawer-close').addEventListener('click', closeDrawer);
+    document.getElementById('add-all').addEventListener('click', () => {
+      gapList().forEach((g) => state.picked.add(g.id));
+      state.drawer = state.picked.size > 0;
+      render();
+    });
+    document.getElementById('clips').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-clip]');
+      if (!btn) return;
+      state.clip = btn.dataset.clip;
+      if (state.clip !== 'upload') state.fileName = '';
+      render();
+    });
+    document.getElementById('pick-file').addEventListener('click', () => {
+      state.fileName = 'ruduo-15s.mp4';
+      render();
+    });
+    document.getElementById('weekly').addEventListener('change', (e) => {
+      state.repeat = e.target.checked;
+    });
+    document.getElementById('slot-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-drop]');
+      if (!btn) return;
+      state.picked.delete(btn.dataset.drop);
+      state.drawer = state.picked.size > 0;
+      render();
+    });
+    document.getElementById('move-hours').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-move]');
+      if (!btn) return;
+      state.moveTo = btn.dataset.move;
+      render();
+    });
+    document.getElementById('put').addEventListener('click', () => {
+      if (state.mode === 'move') {
+        if (!state.moveFrom || !state.moveTo) return;
+        state.moves[state.moveFrom] = (state.moves[state.moveFrom] || 0) - 1;
+        state.moves[state.moveTo] = (state.moves[state.moveTo] || 0) + 1;
+        state.mode = 'add';
+        state.moveFrom = null;
+        state.moveTo = null;
+        state.drawer = false;
+        render();
+        return;
+      }
+      if (!clipReady() || state.picked.size === 0) return;
+      const clip = MEDIA.find((c) => c.id === state.clip);
+      state.picked.forEach((id) => {
+        const s = parseSlot(id);
+        if (!s.screen) return;
+        applyClip(s, clip);
+      });
+      state.weekly = state.repeat
+        ? { id: clip.id, name: clip.kind === 'new' ? state.fileName : clip.name }
+        : null;
+      state.picked.clear();
+      state.drawer = false;
+      render();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.drawer) closeDrawer();
+    });
+    render();
+  </script>
+</body>
+</html>

@@ -55,6 +55,10 @@ const rawScreens = [
   ["Jonava", "Regionai", "Video", "Vasario 16-osios g. 1", 61],
   ["Tauragė", "Regionai", "Video", "Dariaus ir Girėno g. 38A", 63],
   ["Joniškis", "Regionai", "Video", "Livonijos ir Statybininkų g.", 58],
+  ["Ateities", "Vilnius", "Video", "Ateities g.", 106],
+  ["Riomerio", "Vilnius", "Video", "Ateities g.", 106],
+  ["Žirmūnai", "Vilnius", "Video", "Žirmūnų g. ir Kareivių g.", 124.3],
+  ["Savanorių žiedas", "Vilnius", "Video", "Savanorių žiedas", 114],
 ];
 
 const catalogScreens = Array.isArray(window.PIKSEL_SCREEN_CATALOG?.screens)
@@ -73,7 +77,7 @@ catalogScreens.forEach((screen) => {
   catalogScreensByName.set(key, matches);
 });
 
-function findCatalogScreen(name, city) {
+function findCatalogScreen(name, city, type) {
   const aliases = {
     "taikos pr.": "taikos",
     "šilainiai": "šilainių",
@@ -83,15 +87,46 @@ function findCatalogScreen(name, city) {
   const candidates = catalogScreensByName.get(normalizedName) || [];
   if (candidates.length === 1) return candidates[0];
   const normalizedCity = normalizeScreenName(city);
-  return candidates.find((screen) => normalizeScreenName(screen.city) === normalizedCity) || null;
+  const inCity = candidates.filter((screen) => normalizeScreenName(screen.city) === normalizedCity);
+  const pool = inCity.length ? inCity : candidates;
+  if (pool.length === 1) return pool[0];
+  const wantViaduct = type === "Viadukas";
+  return pool.find((screen) => Boolean(screen.viaduct) === wantViaduct) || null;
 }
 
 function isViaductScreen(type, catalog) {
   return Boolean(catalog?.viaduct || type === "Viadukas");
 }
 
+/** Local spec wins over the public site catalog. */
+const PINNED_CATALOG_SPECS = {
+  lt01042ateities: { type: "Video", lat: 54.73721418395456, lng: 25.266107720081795 },
+  lt01041riomerio: { type: "Video", lat: 54.73721418395456, lng: 25.266107720081795 },
+  lt01039zirmunai: { type: "Video", lat: 54.720386663956496, lng: 25.301692441921574 },
+  lt01038savanoriu: { type: "Video", lat: 54.66807186209948, lng: 25.237136047971294 },
+};
+
+function applyPinnedCatalogSpec(screen) {
+  const spec = PINNED_CATALOG_SPECS[String(screen.catalogId || "")];
+  if (!spec) return;
+  const catalog = catalogScreens.find((item) => String(item.id) === String(screen.catalogId));
+  if (!catalog) return;
+  const viaduct = Boolean(catalog.viaduct);
+  screen.viaduct = viaduct;
+  screen.catalogType = spec.type;
+  screen.type = viaduct ? "Viadukas" : spec.type;
+  screen.lat = spec.lat;
+  screen.lng = spec.lng;
+  if (catalog.resolution) {
+    screen.resolution = String(catalog.resolution).replace("3.040", "3040");
+  }
+  if (catalog.dimensions) screen.dimensions = catalog.dimensions;
+  if (catalog.owner) screen.owner = catalog.owner;
+  screen.orientationLabel = "";
+}
+
 const screens = rawScreens.map(([name, city, type, address, fallbackOts], index) => {
-  const catalog = findCatalogScreen(name, city);
+  const catalog = findCatalogScreen(name, city, type);
   const viaduct = isViaductScreen(type, catalog);
   return {
     id: index + 1,
@@ -151,6 +186,7 @@ async function hydrateScreensFromSupabase() {
         screen.lng = Number(remote.lng ?? remote.longitude);
       }
       if (remote.address) screen.address = remote.address;
+      applyPinnedCatalogSpec(screen);
       updatedCount += 1;
     });
 
@@ -205,6 +241,7 @@ async function hydrateScreensFromPikselSite() {
       if (remote.slug && !screen.link) {
         screen.link = `https://www.piksel.lt/ekranai/${remote.slug}`;
       }
+      applyPinnedCatalogSpec(screen);
       updatedCount += 1;
     });
 
@@ -216,6 +253,152 @@ async function hydrateScreensFromPikselSite() {
     console.warn("Nepavyko užkrauti ekranų nuotraukų/žemėlapio iš piksel.lt.", error);
   }
   return false;
+}
+
+async function hydrateScreenCoordinates() {
+  try {
+    const response = await fetch("/api/piksel-screens");
+    if (!response.ok) return false;
+    const remoteScreens = await response.json();
+    if (!Array.isArray(remoteScreens) || !remoteScreens.length) return false;
+
+    const bySlug = new Map();
+    const byNameCity = new Map();
+    remoteScreens.forEach((item) => {
+      const point = acceptMapPoint(item?.latitude, item?.longitude);
+      if (!point) return;
+      if (item?.slug) bySlug.set(String(item.slug).toLowerCase(), point);
+      byNameCity.set(`${normalizeScreenName(item?.name || "")}|${normalizeScreenName(item?.city || "")}`, point);
+    });
+
+    screens.forEach((screen) => {
+      const slug = screenSlugFromLink(screen.link);
+      const point =
+        (slug && bySlug.get(slug)) ||
+        byNameCity.get(`${normalizeScreenName(screen.name)}|${normalizeScreenName(screen.city)}`);
+      if (!point) return;
+      screen.lat = point.lat;
+      screen.lng = point.lng;
+      if (slug) screenMapPoints.set(`slug:${slug}`, point);
+      screenMapPoints.set(`${normalizeScreenName(screen.name)}|${normalizeScreenName(screen.city)}`, point);
+    });
+    return true;
+  } catch (error) {
+    console.warn("Nepavyko užkrauti ekranų koordinačių.", error);
+    return false;
+  }
+}
+
+const CALCULATOR_DISPLAY_NAMES = {
+  n7sr9hbbkr2uvao: "Mažeikiai",
+};
+
+function applyRemoteCatalogScreen(screen, remote) {
+  if (remote.name) screen.name = String(remote.name);
+  const displayName = CALCULATOR_DISPLAY_NAMES[String(remote.id || screen.catalogId || "")];
+  if (displayName) screen.name = displayName;
+  if (remote.city) screen.city = String(remote.city);
+  if (remote.owner) screen.owner = String(remote.owner);
+  if (remote.dimensions) screen.dimensions = String(remote.dimensions);
+  if (remote.resolution) screen.resolution = String(remote.resolution).replace("3.040", "3040");
+  if (remote.ots != null) screen.otsCoefficient = Number(remote.ots) || 0;
+  if (remote.price_by_avg_views_per_day) screen.priceByAvgViewsPerDay = remote.price_by_avg_views_per_day;
+  const remoteType = String(remote.type || "");
+  if (remoteType === "Video" || remoteType === "Statinis" || remoteType === "Viadukas") {
+    screen.viaduct = remoteType === "Viadukas";
+    screen.type = remoteType;
+    screen.catalogType = remoteType;
+  }
+  if (remote.link) screen.link = String(remote.link);
+  if (remote.address) screen.address = String(remote.address);
+  if (remote.image) screen.image = String(remote.image);
+  if (remote.lat != null) screen.lat = Number(remote.lat);
+  if (remote.lng != null) screen.lng = Number(remote.lng);
+  if (remote.priority != null) screen.priority = Number(remote.priority) || 0;
+  if (remote.owexxCode) screen.owexxCode = String(remote.owexxCode);
+}
+
+function screenFromCatalogRecord(remote, id) {
+  const screen = {
+    id,
+    catalogId: String(remote.id || ""),
+    name: String(remote.name || "Ekranas"),
+    city: String(remote.city || ""),
+    type: "Video",
+    address: "",
+    owner: "",
+    dimensions: "—",
+    resolution: "1152 x 576",
+    catalogType: "",
+    viaduct: false,
+    otsCoefficient: 0,
+    priceByAvgViewsPerDay: {},
+    link: "",
+    image: "",
+    lat: null,
+    lng: null,
+    selected: false,
+    customFrom: "",
+    customTo: "",
+    fresh: true,
+    priority: 0,
+  };
+  applyRemoteCatalogScreen(screen, remote);
+  return screen;
+}
+
+async function hydrateScreensFromPlayCatalog() {
+  try {
+    const response = await fetch("/api/play-screen-catalog", { cache: "no-store" });
+    if (!response.ok) return false;
+    const remoteScreens = await response.json();
+    if (!Array.isArray(remoteScreens) || !remoteScreens.length) return false;
+
+    const known = new Set();
+    screens.forEach((screen) => {
+      const remote = remoteScreens.find((item) => String(item?.id || "") === String(screen.catalogId || ""));
+      if (!remote) return;
+      known.add(String(remote.id));
+      applyRemoteCatalogScreen(screen, remote);
+    });
+
+    let nextId = screens.reduce((max, screen) => Math.max(max, Number(screen.id) || 0), 0);
+    remoteScreens.forEach((remote) => {
+      const id = String(remote?.id || "");
+      if (!id || known.has(id)) return;
+      if (screens.some((screen) => String(screen.catalogId) === id)) return;
+      nextId += 1;
+      screens.push(screenFromCatalogRecord(remote, nextId));
+    });
+    document.documentElement.dataset.screenCatalogSource = "play";
+    return true;
+  } catch (error) {
+    console.warn("Nepavyko užkrauti play ekranų katalogo.", error);
+    return false;
+  }
+}
+
+async function loadPlayAgencyOptions() {
+  try {
+    const response = await fetch("/api/play-agencies", { cache: "no-store" });
+    if (!response.ok) return;
+    const names = await response.json();
+    if (!Array.isArray(names) || !names.length) return;
+    CANONICAL_AGENCY_OPTIONS.splice(0, CANONICAL_AGENCY_OPTIONS.length, ...names.map((name) => String(name)).filter(Boolean));
+    const select = $("#newCampaignAgencySelect");
+    if (!select || select.options.length <= 1) return;
+    const current = select.value;
+    while (select.options.length > 1) select.remove(1);
+    for (const name of CANONICAL_AGENCY_OPTIONS) {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      select.appendChild(option);
+    }
+    if (CANONICAL_AGENCY_OPTIONS.includes(current)) select.value = current;
+  } catch (error) {
+    console.warn("Nepavyko užkrauti agentūrų sąrašo.", error);
+  }
 }
 
 function screenSlugFromLink(link) {
@@ -253,13 +436,53 @@ function getScreenDetailType(screen) {
   return screen.catalogType || screen.type || "—";
 }
 
-function buildScreenMapEmbedUrl(screen) {
-  if (Number.isFinite(screen.lat) && Number.isFinite(screen.lng)) {
-    return `https://maps.google.com/maps?q=${encodeURIComponent(`${screen.lat},${screen.lng}`)}&z=16&output=embed`;
+function acceptMapPoint(lat, lng) {
+  const latitude = Number(lat);
+  const longitude = Number(lng);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (latitude < 53.8 || latitude > 56.5 || longitude < 20.8 || longitude > 26.9) return null;
+  return { lat: latitude, lng: longitude };
+}
+
+const screenMapPoints = new Map();
+
+function mapPointForScreen(screen) {
+  const own = acceptMapPoint(screen?.lat, screen?.lng);
+  if (own) return own;
+  const slug = screenSlugFromLink(screen?.link);
+  if (slug && screenMapPoints.has(`slug:${slug}`)) return screenMapPoints.get(`slug:${slug}`);
+  const key = `${normalizeScreenName(screen?.name)}|${normalizeScreenName(screen?.city)}`;
+  return screenMapPoints.get(key) || null;
+}
+
+function buildScreenMapUrl(screen) {
+  const point = mapPointForScreen(screen);
+  if (!point) return "";
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${point.lat},${point.lng}`)}`;
+}
+
+function setScreenDetailMapLink(screen) {
+  const mapLinkCell = $("#screenDetailMapLink");
+  if (!mapLinkCell) return;
+  const mapPageUrl = screen ? buildScreenMapUrl(screen) : "";
+  mapLinkCell.replaceChildren();
+  if (!mapPageUrl) {
+    mapLinkCell.textContent = "—";
+    return;
   }
-  const query = [screen.address, screen.city, "Lietuva"].filter(Boolean).join(", ");
-  if (!query) return "";
-  return `https://maps.google.com/maps?q=${encodeURIComponent(query)}&z=15&output=embed`;
+  const mapLink = document.createElement("a");
+  mapLink.href = mapPageUrl;
+  mapLink.target = "_blank";
+  mapLink.rel = "noopener noreferrer";
+  mapLink.textContent = "Atidaryti";
+  mapLinkCell.append(mapLink);
+}
+
+function refreshOpenScreenDetailMapLink() {
+  const modal = $("#screenDetailModal");
+  if (!modal || modal.hidden) return;
+  const screen = screens.find((item) => item.id === Number(modal.dataset.screenId));
+  if (screen) setScreenDetailMapLink(screen);
 }
 
 function formatScreenMeasure(value) {
@@ -300,19 +523,12 @@ function openScreenDetailModal(screenId) {
     empty.hidden = false;
   }
 
-  const map = $("#screenDetailMap");
-  const mapUrl = buildScreenMapEmbedUrl(screen);
-  if (mapUrl) {
-    map.src = mapUrl;
-    map.hidden = false;
-  } else {
-    map.removeAttribute("src");
-    map.hidden = true;
-  }
-
   $("#screenDetailType").textContent = getScreenDetailType(screen);
   $("#screenDetailResolution").textContent = formatScreenMeasure(screen.resolution);
   $("#screenDetailDimensions").textContent = formatScreenMeasure(screen.dimensions);
+
+  modal.dataset.screenId = String(screen.id);
+  setScreenDetailMapLink(screen);
 
   const more = $("#screenDetailMore");
   if (screen.link) {
@@ -330,8 +546,7 @@ function closeScreenDetailModal() {
   const modal = $("#screenDetailModal");
   if (!modal || modal.hidden) return;
   modal.hidden = true;
-  const map = $("#screenDetailMap");
-  if (map) map.removeAttribute("src");
+  delete modal.dataset.screenId;
   const active = document.activeElement;
   if (active instanceof HTMLElement && active.closest("[data-open-screen], .screen-detail-card, #screenDetailModal")) {
     active.blur();
@@ -345,6 +560,8 @@ const fullGrid = () => Array.from({ length: 7 }, () => Array(17).fill(true));
 const state = {
   mode: "screens", // screens | viaducts
   city: "Visi",
+  /** all | new | top | cities. Paspaudimas iš karto parenka, miestų galima kelis. */
+  screenFilter: { kind: "all", cities: [] },
   search: "",
   preset: "medi",
   mediPhase: 0, // 0 = P 6→S 22-23, 1 = P 7→S 21-22
@@ -442,7 +659,7 @@ function getPublicCampaignTokenFromLocation() {
   if (bareMatch) {
     const reserved = new Set([
       "api", "login", "piksel", "test-orders", "test-pocketbase", "skaiciuokle", "agency",
-      "campaign", "calculator", "devices", "media", "monitoring", "favicon.ico",
+      "campaign", "calculator", "devices", "media", "monitoring", "katalogas", "favicon.ico",
     ]);
     if (!reserved.has(bareMatch[1].toLowerCase())) return decodeURIComponent(bareMatch[1]);
   }
@@ -603,7 +820,27 @@ function shareTokenFromOrder(order) {
   return String(order?.details?.publicToken || order?.publicToken || getGoMockTokenForMode() || "").trim();
 }
 
+let barterLayoutBlocked = false;
+
+function orderIsBarter(order) {
+  return Boolean(order && (order.barter === true || (order.details && order.details.barter === true)));
+}
+
+function syncBarterChrome() {
+  const wrap = document.querySelector(".schedule-wrap");
+  if (wrap) {
+    wrap.hidden = false;
+    wrap.classList.toggle("barter-idle", barterLayoutBlocked);
+  }
+  const note = document.getElementById("barterNoLayoutNote");
+  if (note) note.hidden = true;
+}
+
 function showShareLinkForOrder(order) {
+  if (barterLayoutBlocked || orderIsBarter(order)) {
+    syncGoShareLinkVisibility({ hide: true });
+    return "";
+  }
   const token = shareTokenFromOrder(order);
   if (!token) {
     syncGoShareLinkVisibility({ hide: isClientShareView() });
@@ -614,10 +851,12 @@ function showShareLinkForOrder(order) {
   if (!publicCampaignState.orderId && order?.id) publicCampaignState.orderId = String(order.id);
   setGoShareLinkField(buildPublicCampaignUrl(token));
   syncGoShareLinkVisibility({ hide: isClientShareView() });
+  beginStaffPlanSync();
   return token;
 }
 
 function ensureShareLinkForCurrentPlan() {
+  if (barterLayoutBlocked) return "";
   if (isClientShareView()) return "";
   let token = getGoMockTokenForMode() || publicCampaignState.token || "";
   if (!token) token = generateGoMockToken();
@@ -630,6 +869,7 @@ function ensureShareLinkForCurrentPlan() {
   persistShareTokenOnCurrentOrder(token);
   setGoShareLinkField(buildPublicCampaignUrl(token));
   syncGoShareLinkVisibility({ hide: false });
+  beginStaffPlanSync();
   return token;
 }
 
@@ -729,7 +969,7 @@ function syncGoShareLinkVisibility({ hide = false } = {}) {
   wrap.hidden = hide;
 }
 
-function applyPublicCampaignPayload(token, campaign, screenRows) {
+function applyPublicCampaignPayload(token, campaign, screenRows, options = {}) {
   publicCampaignState.token = token;
   const viaduct = campaignIsViaduct(campaign);
 
@@ -782,7 +1022,11 @@ function applyPublicCampaignPayload(token, campaign, screenRows) {
   applyScreenCustomPeriodsFromPlan({ screenRows: (screenRows || []).map((row) => ({ ...row, catalogId: row.screen_id || row.catalogId })) });
   $("#clipDuration").value = String(Number(campaign.clip_duration_seconds) || 10);
   syncClipDurationSelect();
-  setPublicCampaignMode(campaign);
+  if (options.staffMirror) {
+    publicCampaignState.campaign = { ...(publicCampaignState.campaign || {}), ...campaign, locked_for_client: false };
+  } else {
+    setPublicCampaignMode(campaign);
+  }
   syncCalculatorModeUI();
   syncGoShareLinkForCurrentMode();
   renderCityFilters();
@@ -791,7 +1035,7 @@ function applyPublicCampaignPayload(token, campaign, screenRows) {
   document.querySelectorAll("[data-preset]").forEach((button) => {
     button.classList.toggle("active", button.dataset.preset === state.preset);
   });
-  showView("calculator");
+  if (!options.staffMirror) showView("calculator");
 }
 
 async function createGoMockFromCalculator({ openPreview = false, copy = true } = {}) {
@@ -843,6 +1087,7 @@ async function createGoMockFromCalculator({ openPreview = false, copy = true } =
       }),
     });
     if (saved?.token) {
+      const proposedToken = token;
       token = saved.token;
       setGoMockTokenForMode(modeKey, token);
       saveGoMockCampaign(token, payload);
@@ -850,13 +1095,18 @@ async function createGoMockFromCalculator({ openPreview = false, copy = true } =
       publicCampaignState.token = token;
       publicCampaignState.orderId = saved.orderId || orderId;
       setGoShareLinkField(buildPublicCampaignUrl(token));
+      // Serveris davė kitą nuorodą (sena priklausė kitam užsakymui) — perkopijuojam teisingą.
+      if (copy && token !== proposedToken) {
+        const recopied = await copyTextNow(buildPublicCampaignUrl(token));
+        showToast(recopied ? "Nukopijuota nauja šio užsakymo nuoroda" : "Nuoroda pasikeitė — nukopijuokite ją iš lauko");
+      }
     }
   } catch (error) {
     showToast(error instanceof Error ? error.message : "Nepavyko įrašyti nuorodos");
-    return { token, goUrl, mode: modeKey };
+    return { token, goUrl, mode: modeKey, persisted: false };
   }
   if (openPreview) window.open(localPreviewUrlForToken(token), "_blank", "noopener");
-  return { token, goUrl: buildPublicCampaignUrl(token), mode: modeKey };
+  return { token, goUrl: buildPublicCampaignUrl(token), mode: modeKey, persisted: true };
 }
 const ordersFilterState = {
   status: "Visi",
@@ -864,6 +1114,7 @@ const ordersFilterState = {
   year: "2026",
 };
 let lastChangedScreenId = null;
+let packageRevealOrder = null;
 
 const formatNumber = new Intl.NumberFormat("lt-LT", { maximumFractionDigits: 0 });
 const formatMoney = new Intl.NumberFormat("lt-LT", { style: "currency", currency: "EUR", minimumFractionDigits: 2 });
@@ -905,6 +1156,22 @@ function ensureExcelLibs() {
 
 /** Hub test orderiai (localStorage) — niekada PocketBase. */
 const HUB_TEST_ORDERS_KEY = "pikselHubTestOrders";
+const HUB_DELETED_ORDERS_KEY = "pikselHubDeletedOrders";
+
+function deletedHubOrderIds() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HUB_DELETED_ORDERS_KEY) || "[]");
+    return new Set(Array.isArray(raw) ? raw.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function rememberDeletedHubOrderIds(ids) {
+  if (!ids.length) return;
+  const next = new Set([...deletedHubOrderIds(), ...ids.map(String)]);
+  localStorage.setItem(HUB_DELETED_ORDERS_KEY, JSON.stringify([...next]));
+}
 
 function getTestOrderIdFromUrl() {
   try {
@@ -939,8 +1206,11 @@ function applyHeadingActionsChrome() {
   document.body.classList.toggle("client-share-view", client);
   const exportBtn = $("#exportButton");
   if (exportBtn) exportBtn.hidden = false;
+  const brand = document.querySelector(".brand");
+  if (brand) {
+    brand.setAttribute("href", client ? "#calculator" : "/");
+  }
   if (!client) return;
-  if ($("#resetButton")) $("#resetButton").hidden = true;
   if ($("#createOrderButton")) $("#createOrderButton").hidden = true;
   syncGoShareLinkVisibility({ hide: true });
 }
@@ -1072,11 +1342,22 @@ function applyOrderSnapshotToCalculator(order) {
     const ids = new Set([...screenIds, ...planCatalogIds]);
     const names = new Set(planNames);
     screens.forEach((screen) => {
-      screen.selected =
+      const sameName = screens.filter((item) => item.name === screen.name);
+      const idMatch =
         ids.has(String(screen.catalogId)) ||
-        ids.has(String(screen.id)) ||
-        ids.has(String(screen.name)) ||
-        names.has(screen.name);
+        ids.has(String(screen.id));
+      const nameMatch = ids.has(String(screen.name)) || names.has(screen.name);
+      if (idMatch) {
+        screen.selected = true;
+        return;
+      }
+      if (!nameMatch) {
+        screen.selected = false;
+        return;
+      }
+      screen.selected = sameName.length > 1
+        ? (isViaduct ? Boolean(screen.viaduct) : !screen.viaduct)
+        : true;
     });
   } else if (isViaduct) {
     ensureAllViaductsSelected();
@@ -1089,7 +1370,7 @@ function applyOrderSnapshotToCalculator(order) {
   applyScreenCustomPeriodsFromPlan(plan);
   setBillingPeriodsFromOrder(order);
 
-  state.city = "Visi";
+  resetListFilter();
   state.search = "";
   if ($("#searchInput")) $("#searchInput").value = "";
   syncCalculatorModeUI();
@@ -1098,6 +1379,12 @@ function applyOrderSnapshotToCalculator(order) {
   renderGrid();
   renderScreens();
   showView("calculator");
+  try {
+    lastHubPlanFingerprint = hubPlanFingerprint(buildExcelPlan());
+  } catch {
+    /* planas dar neparuoštas */
+  }
+  noteAppliedHubOrder(order);
 }
 
 function enterEmbedPreviewMode() {
@@ -1106,7 +1393,7 @@ function enterEmbedPreviewMode() {
   publicCampaignState.locked = true;
   const notice = $("#publicCampaignNotice");
   if (notice) notice.hidden = true;
-  ["#resetButton", "#exportButton", "#createOrderButton"].forEach((selector) => {
+  ["#exportButton", "#createOrderButton"].forEach((selector) => {
     const button = $(selector);
     if (button) button.hidden = true;
   });
@@ -1141,7 +1428,12 @@ function enterEmbedPreviewMode() {
 function readHubTestOrders() {
   try {
     const raw = JSON.parse(localStorage.getItem(HUB_TEST_ORDERS_KEY) || "[]");
-    return Array.isArray(raw) ? raw : [];
+    if (!Array.isArray(raw)) return [];
+    const deleted = deletedHubOrderIds();
+    return raw.filter((item) => {
+      const id = String(item?.id || "");
+      return id && !id.startsWith("test-demo-") && !deleted.has(id);
+    });
   } catch {
     return [];
   }
@@ -1169,6 +1461,91 @@ function findHubTestOrder(hubTestId) {
 
 function writeHubTestOrders(orders) {
   localStorage.setItem(HUB_TEST_ORDERS_KEY, JSON.stringify(orders));
+}
+
+function pushCalculatorOrderToCloud(order) {
+  const id = String(order?.id || "");
+  if (!id || id.startsWith("test-demo-")) return;
+  fetch("/api/play-cloud/orders", {
+    method: "PUT",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(order),
+    keepalive: true,
+  }).catch(() => {});
+}
+
+function orderCloudStamp(order) {
+  const stamp = Date.parse(String(order?.updated || ""));
+  return Number.isNaN(stamp) ? 0 : stamp;
+}
+
+async function fetchCloudOrderById(orderId) {
+  const id = String(orderId || "").trim();
+  if (!id) return null;
+  try {
+    const response = await fetch(`/api/play-cloud/orders/${encodeURIComponent(id)}`, {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!response.ok) return null;
+    const order = await response.json();
+    if (!order || typeof order !== "object" || !order.id) return null;
+    return order;
+  } catch {
+    return null;
+  }
+}
+
+function rememberHubOrder(order) {
+  const id = String(order?.id || "");
+  if (!id) return;
+  const orders = readHubTestOrders();
+  const index = orders.findIndex((item) => String(item.id) === id);
+  if (index >= 0) orders[index] = order;
+  else orders.unshift(order);
+  writeHubTestOrders(orders);
+}
+
+let openedOrderTouched = false;
+
+async function pullCalculatorOrdersFromCloud() {
+  try {
+    const response = await fetch("/api/play-cloud/orders", {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!response.ok) return;
+    const body = await response.json();
+    const deletedIds = Array.isArray(body.deletedIds) ? body.deletedIds.map(String) : [];
+    rememberDeletedHubOrderIds(deletedIds);
+    const deleted = new Set(deletedIds);
+    const cloud = (Array.isArray(body.orders) ? body.orders : []).filter(
+      (order) => !deleted.has(String(order?.id || ""))
+    );
+    const local = readHubTestOrders();
+    const byId = new Map();
+    for (const order of local) byId.set(String(order.id), { order, where: "local" });
+    const push = [];
+    for (const order of cloud) {
+      const id = String(order?.id || "");
+      if (!id) continue;
+      const current = byId.get(id);
+      if (!current || orderCloudStamp(order) >= orderCloudStamp(current.order)) {
+        byId.set(id, { order, where: "cloud" });
+      }
+    }
+    const merged = [];
+    for (const [id, entry] of byId) {
+      merged.push(entry.order);
+      if (entry.where === "local" && !id.startsWith("test-demo-")) push.push(entry.order);
+    }
+    merged.sort((a, b) => orderCloudStamp(b) - orderCloudStamp(a));
+    writeHubTestOrders(merged);
+    for (const order of push) pushCalculatorOrderToCloud(order);
+  } catch {
+    /* debesis nepasiekiamas — lieka vietinė kopija */
+  }
 }
 
 function notifyHubTestOrdersChanged(orderId) {
@@ -1341,6 +1718,11 @@ function upsertHubTestOrderFromPlan(plan, meta) {
       amountDiscount: Math.round((plan.volumeDiscount || 0) * 100),
       periodDiscount: Math.round((plan.periodDiscount || 0) * 100),
       screenPrices,
+      billingPeriods: (state.billingPeriods || []).map((period) => ({
+        id: period.id,
+        from: period.from,
+        to: period.to,
+      })),
       plan: {
         grid: plan.grid,
         clip_duration: clipDuration,
@@ -1374,14 +1756,85 @@ function upsertHubTestOrderFromPlan(plan, meta) {
       },
     },
   };
+  if (existingDetails.barter === true || barterLayoutBlocked) {
+    const barterScreens = screens
+      .filter((screen) => isPikselRegularCalculatorScreen(screen))
+      .map((screen) => ({
+        id: String(screen.catalogId || screen.id || ""),
+        name: screen.name,
+        city: screen.city,
+        type: screen.type || "",
+        resolution: screen.resolution || "",
+      }))
+      .filter((screen) => screen.id && screen.name);
+    const agreedRaw = Number(existingDetails.barterPrice);
+    const agreed = Number.isFinite(agreedRaw) && agreedRaw > 0 ? agreedRaw : 0;
+    delete order.grid;
+    order.viaduct = false;
+    order.final_price = agreed;
+    order.screens = barterScreens.map((screen) => screen.id);
+    order.details.barter = true;
+    order.details.barterPrice = agreed;
+    order.details.barterScreens = barterScreens;
+    order.details.total = agreed;
+    order.details.finalPrice = agreed;
+    order.details.screenPrices = {};
+    order.details.plan = {
+      clip_duration: clipDuration,
+      intensity: plan.intensity || existing.intensity || "Medi",
+      viaduct: false,
+      viaductFrequency: 1,
+      days: plan.days,
+      screenNames: barterScreens.map((screen) => screen.name),
+      screenRows: barterScreens.map((screen) => ({
+        name: screen.name,
+        city: screen.city,
+        catalogId: screen.id,
+        owner: "Piksel",
+        ...(screen.type ? { type: screen.type } : {}),
+        ...(screen.resolution ? { resolution: screen.resolution } : {}),
+        from: order.from,
+        to: order.to,
+        net: 0,
+        gross: 0,
+        impressions: 0,
+      })),
+      total: agreed,
+    };
+  }
   const others = readHubTestOrders().filter((item) => String(item.id) !== String(orderId));
   writeHubTestOrders([order, ...others]);
   notifyHubTestOrdersChanged(orderId);
+  pushCalculatorOrderToCloud(order);
+  noteAppliedHubOrder(order);
   return order;
 }
 
 let hubPlanSyncTimer = 0;
 let lastHubPlanFingerprint = "";
+let appliedHubOrderStamp = 0;
+let applyingRemoteHubOrder = false;
+let hubCloudPullInflight = false;
+
+function noteAppliedHubOrder(order) {
+  appliedHubOrderStamp = Math.max(appliedHubOrderStamp, orderCloudStamp(order));
+}
+
+function calculatorFieldFocused() {
+  const el = document.activeElement;
+  if (!el || el === document.body) return false;
+  const tag = el.tagName;
+  if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") return false;
+  return Boolean(el.closest("#calculatorView, #campaignView"));
+}
+
+function openHubOrderId() {
+  const fromUrl = getTestOrderIdFromUrl();
+  if (fromUrl) return fromUrl;
+  if (!testOrderDraft.active || !testOrderDraft.id) return "";
+  const raw = String(testOrderDraft.id);
+  return raw.startsWith("test-") ? raw : `test-${raw}`;
+}
 
 function hubPlanFingerprint(plan) {
   const activeIds = (plan.screens || [])
@@ -1398,15 +1851,21 @@ function hubPlanFingerprint(plan) {
     viaductFrequency: plan.viaductFrequency,
     screens: activeIds,
     grid: plan.grid,
+    billingPeriods: (state.billingPeriods || []).map((period) => ({
+      from: period.from,
+      to: period.to,
+    })),
   });
 }
 
 function scheduleHubOpenedPlanSync() {
+  if (applyingRemoteHubOrder) return;
   if (!testOrderDraft.active || publicCampaignState.locked) return;
   const hubId = getTestOrderIdFromUrl() || (testOrderDraft.id ? `test-${testOrderDraft.id}` : "");
   if (!hubId) return;
   window.clearTimeout(hubPlanSyncTimer);
   hubPlanSyncTimer = window.setTimeout(() => {
+    hubPlanSyncTimer = 0;
     try {
       const plan = buildExcelPlan();
       const fingerprint = hubPlanFingerprint(plan);
@@ -1421,6 +1880,47 @@ function scheduleHubOpenedPlanSync() {
       /* planas dar nepilnas */
     }
   }, 200);
+}
+
+function hubPlanIsDirty() {
+  if (!lastHubPlanFingerprint) return false;
+  try {
+    return hubPlanFingerprint(buildExcelPlan()) !== lastHubPlanFingerprint;
+  } catch {
+    return true;
+  }
+}
+
+async function pullOpenHubOrderFromCloud() {
+  if (hubCloudPullInflight || applyingRemoteHubOrder || hubPlanSyncTimer) return;
+  if (publicCampaignState.active || publicCampaignState.locked) return;
+  if (isEmbedPreview() || getLiveOrderIdFromUrl()) return;
+  if (calculatorFieldFocused() || hubPlanIsDirty()) return;
+  const hubId = openHubOrderId();
+  if (!hubId || (!testOrderDraft.active && !getTestOrderIdFromUrl())) return;
+  if (!lastHubPlanFingerprint && !appliedHubOrderStamp) return;
+
+  hubCloudPullInflight = true;
+  try {
+    const remote = await fetchCloudOrderById(hubId);
+    if (hubPlanSyncTimer || applyingRemoteHubOrder || calculatorFieldFocused() || hubPlanIsDirty()) return;
+    const stored = findHubTestOrder(hubId);
+    const remoteStamp = orderCloudStamp(remote);
+    const storedStamp = orderCloudStamp(stored);
+    const newestStamp = Math.max(remoteStamp, storedStamp);
+    if (!newestStamp || newestStamp <= appliedHubOrderStamp) return;
+    const newest = remote && remoteStamp >= storedStamp ? remote : stored;
+    if (!newest) return;
+    applyingRemoteHubOrder = true;
+    try {
+      if (remote && newest === remote) rememberHubOrder(remote);
+      applyOrderSnapshotToCalculator(newest);
+    } finally {
+      applyingRemoteHubOrder = false;
+    }
+  } finally {
+    hubCloudPullInflight = false;
+  }
 }
 
 function localDateString(date) {
@@ -1530,8 +2030,15 @@ function getClipDurationSeconds() {
   return Number($("#clipDuration")?.value) || 10;
 }
 
+function isPikselRegularCalculatorScreen(screen) {
+  const owner = String(screen?.owner || "").trim().toLocaleLowerCase("lt-LT");
+  return owner === "piksel" && screen?.viaduct !== true;
+}
+
 function modeScreens() {
-  return screens.filter((screen) => (isViaductMode() ? screen.viaduct : !screen.viaduct));
+  const pool = screens.filter((screen) => (isViaductMode() ? screen.viaduct : !screen.viaduct));
+  if (!barterLayoutBlocked) return pool;
+  return pool.filter(isPikselRegularCalculatorScreen);
 }
 
 function selectedModeScreens() {
@@ -1569,6 +2076,8 @@ function isCityPackageComplete(city) {
 
 /** Paketo nuolaida tik kai plane yra VISI to miesto paketo ekranai (dabartiniame režime). */
 function getScreenDiscountRate(screen, completeCities) {
+  // Viadukai — kaip Pocket: fiksuota 80 %, be Vilniaus / Kauno 86 % paketo.
+  if (screen?.viaduct || isViaductMode()) return STANDARD_SCREEN_DISCOUNT;
   if (!PACKAGE_CITIES.includes(screen.city)) return STANDARD_SCREEN_DISCOUNT;
   if (isExcludedFromCityPackage(screen)) return STANDARD_SCREEN_DISCOUNT;
   const complete = completeCities
@@ -1586,9 +2095,14 @@ function applyCityPackage(city) {
   const packageScreens = packageScreensForCity(city);
   if (!packageScreens.length) return;
   const allOn = packageScreens.every((screen) => screen.selected);
+  const newlyOn = [];
   packageScreens.forEach((screen) => {
+    if (!allOn && !screen.selected) newlyOn.push(screen.id);
     screen.selected = !allOn;
   });
+  packageRevealOrder = newlyOn.length
+    ? new Map(newlyOn.map((id, index) => [id, index]))
+    : null;
   renderPackageFilters();
   renderScreens();
 }
@@ -1597,9 +2111,13 @@ function completeCityPackage(city) {
   if (publicCampaignState.locked) return;
   const packageScreens = packageScreensForCity(city);
   if (!packageScreens.length) return;
+  const newlyOn = packageScreens.filter((screen) => !screen.selected).map((screen) => screen.id);
   packageScreens.forEach((screen) => {
     screen.selected = true;
   });
+  packageRevealOrder = newlyOn.length
+    ? new Map(newlyOn.map((id, index) => [id, index]))
+    : null;
   renderPackageFilters();
   renderScreens();
 }
@@ -1608,8 +2126,23 @@ function packageCityTitle(city) {
   return city === "Kaunas" ? "Visas Kaunas" : "Visas Vilnius";
 }
 
+function packageFilterLabel(city) {
+  return city === "Kaunas" ? "Kauno paketas" : "Vilniaus paketas";
+}
+
 function packageCityApplyLabel(city) {
   return city === "Kaunas" ? "Pridėti Kauną" : "Pridėti Vilnių";
+}
+
+function cityPackageOfferMarkup(offer, arriving) {
+  if (!offer) return "";
+  const cost = Math.round(offer.extraCost * 100) / 100;
+  const costText = cost > 0
+    ? `už +${formatMoney.format(cost)}`
+    : cost < 0
+      ? `sutaupytumėte ${formatMoney.format(Math.abs(cost))}`
+      : "už 0 €";
+  return `<div class="city-package-offer${arriving ? " package-offer-in" : ""}"><p>${packageFilterLabel(offer.city)}: <span class="gain">+${formatScreenCount(offer.extraScreens)} ${costText}</span> · ekrano kaina <s>${formatMoney.format(offer.withoutAvg)}</s> → <strong>${formatMoney.format(offer.withAvg)}</strong></p><button type="button" class="city-package-add" data-complete-package="${offer.city}">+ ${packageCityApplyLabel(offer.city)}</button></div>`;
 }
 
 function packageBarSubtitle(offer) {
@@ -1682,10 +2215,11 @@ function renderPackageFilters() {
     const count = packageScreensForCity(city).length;
     if (!count) return "";
     const active = isCityPackageComplete(city);
-    const label = packageCityTitle(city);
+    const label = packageFilterLabel(city);
+    const badge = state.screenFilter.kind === "cities" ? "" : `<span class="package-btn-badge">${pct}%</span>`;
     return `<button type="button" class="package-btn${active ? " active" : ""}" data-package-city="${city}" ${
       publicCampaignState.locked ? "disabled" : ""
-    }><span class="package-btn-label">${label}</span><span class="package-btn-badge">${pct}%</span></button>`;
+    }><span class="package-btn-label">${label}</span>${badge}</button>`;
   }).join("");
 }
 
@@ -1701,37 +2235,75 @@ function resetScreenSelectionDefaults() {
   });
 }
 
+function paintModeIconClip(ctx, w, h, t) {
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = "#bfdbfe";
+  ctx.fillRect(0, 0, w, h);
+  const x = ((Math.sin(t * 1.5) + 1) / 2) * w;
+  ctx.fillStyle = "#1d4ed8";
+  ctx.beginPath();
+  ctx.arc(x, h * 0.5, h * 0.42, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function startModeIconScreen() {
+  const host = document.querySelector("#calculatorView .mode-mark-play");
+  if (!host || host.dataset.ready === "1") return;
+  host.dataset.ready = "1";
+  const canvas = document.createElement("canvas");
+  canvas.width = 96;
+  canvas.height = 48;
+  host.appendChild(canvas);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const started = performance.now();
+  if (reduced) {
+    paintModeIconClip(ctx, canvas.width, canvas.height, 1);
+    return;
+  }
+  const loop = (now) => {
+    const mark = document.getElementById("calculatorModeMark");
+    const hidden = document.hidden || mark?.classList.contains("viaduct");
+    if (!hidden) {
+      paintModeIconClip(ctx, canvas.width, canvas.height, (now - started) / 1000);
+    }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+
+function syncCalculatorModeMark() {
+  const viaduct = isViaductMode();
+  const mark = $("#calculatorModeMark");
+  const icon = $("#calculatorModeIcon");
+  const label = viaduct ? "Viadukai" : "Ekranai";
+  if (mark) {
+    mark.classList.toggle("viaduct", viaduct);
+    mark.title = label;
+    mark.setAttribute("aria-label", label);
+  }
+  if (icon) {
+    const next = viaduct ? "ikona-viadukas.png" : "ikona-ekranas.png";
+    if (!(icon.getAttribute("src") || "").endsWith(next)) icon.src = next;
+  }
+  const search = $("#searchInput");
+  if (search) search.placeholder = viaduct ? "Ieškoti viaduko" : "Ieškoti ekrano ar miesto";
+}
+
 function syncCalculatorModeUI() {
   const viaduct = isViaductMode();
   const publicLockedMode = publicCampaignState.active;
-  const tabs = document.querySelector(".screen-mode-tabs");
-  if (tabs) tabs.hidden = publicLockedMode;
-  let modeLabel = $("#publicModeLabel");
-  if (publicLockedMode) {
-    if (!modeLabel) {
-      modeLabel = document.createElement("div");
-      modeLabel.id = "publicModeLabel";
-      modeLabel.className = "public-mode-label";
-      tabs?.parentElement?.insertBefore(modeLabel, tabs);
-    }
-    modeLabel.hidden = false;
-    modeLabel.textContent = viaduct ? "Viadukai" : "Ekranai";
-  } else if (modeLabel) {
-    modeLabel.hidden = true;
-  }
-
-  document.querySelectorAll("[data-calc-mode]").forEach((button) => {
-    const active = button.dataset.calcMode === state.mode;
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-selected", active ? "true" : "false");
-    button.disabled = false;
-    button.removeAttribute("aria-disabled");
+  syncCalculatorModeMark();
+  document.querySelectorAll("[data-preset]").forEach((button) => {
+    button.disabled = barterLayoutBlocked;
+    if (barterLayoutBlocked) button.title = "Barterio tinklelis neredaguojamas";
   });
 
   const clipField = $("#clipDurationField");
   if (clipField) clipField.hidden = viaduct;
   const screenPresets = $("#screenPresetField");
-  if (screenPresets) screenPresets.hidden = viaduct;
+  if (screenPresets) screenPresets.hidden = viaduct || barterLayoutBlocked;
   const viaductField = $("#viaductIntensityField");
   if (viaductField) viaductField.hidden = !viaduct;
 
@@ -1750,6 +2322,7 @@ function syncCalculatorModeUI() {
   document.body.classList.toggle("screens-mode", !viaduct);
   $("#calculatorView")?.classList.toggle("public-mode-viaducts", publicLockedMode && viaduct);
   $("#calculatorView")?.classList.toggle("public-mode-screens", publicLockedMode && !viaduct);
+  syncBarterChrome();
 }
 
 function setCalculatorMode(mode) {
@@ -1771,7 +2344,7 @@ function setCalculatorMode(mode) {
     if (!state.screenGrid) applyPreset(state.preset);
   } else {
     state.grid = cloneGrid(state.viaductGrid || fullGrid());
-    state.city = "Visi";
+    resetListFilter();
     state.search = "";
     if ($("#searchInput")) $("#searchInput").value = "";
     ensureAllViaductsSelected();
@@ -1796,6 +2369,7 @@ function setViaductFrequency(frequency) {
 }
 
 function applyPreset(preset, { phase } = {}) {
+  if (barterLayoutBlocked) return;
   if (publicCampaignState.locked) return;
   if (isViaductMode()) return;
   const minGrid = [
@@ -1860,15 +2434,173 @@ function toggleIntensityPhase(preset) {
   }
 }
 
-function renderCityFilters() {
+let screenFilterDraft = null;
+
+function emptyScreenFilter() {
+  return { kind: "all", cities: [] };
+}
+
+function cloneScreenFilter(filter) {
+  const source = filter || emptyScreenFilter();
+  return {
+    kind: source.kind || "all",
+    cities: Array.isArray(source.cities) ? [...source.cities] : [],
+  };
+}
+
+function screenFilterCityOrder() {
   const pool = modeScreens();
-  const cities = isViaductMode()
-    ? ["Visi", "Vilnius"]
-    : ["Visi", "Vilnius", "Kaunas", "Klaipėda", "Šiauliai", "Panevėžys", "Regionai"];
-  $("#cityFilters").innerHTML = cities.map((city) => {
-    const count = city === "Visi" ? pool.length : pool.filter((screen) => screen.city === city).length;
-    return `<button class="${state.city === city ? "active" : ""}" data-city="${city}" ${publicCampaignState.locked ? "disabled" : ""}>${city} · ${count}</button>`;
+  const base = isViaductMode()
+    ? ["Vilnius"]
+    : ["Vilnius", "Kaunas", "Klaipėda", "Šiauliai", "Panevėžys", "Regionai"];
+  const extra = [];
+  pool.forEach((screen) => {
+    const city = screenGroupCity(screen);
+    if (city && !base.includes(city) && !extra.includes(city)) extra.push(city);
+  });
+  return [...base, ...extra].filter((city) => pool.some((screen) => screenGroupCity(screen) === city));
+}
+
+function filterCityLabel(city) {
+  return city === "Regionai" ? "Kiti" : city;
+}
+
+function normalizeScreenFilter(filter) {
+  const next = cloneScreenFilter(filter);
+  const cities = screenFilterCityOrder();
+  const freshCount = modeScreens().filter(isNewScreen).length;
+  if (next.kind === "top") return emptyScreenFilter();
+  if (next.kind === "new" && !freshCount) return emptyScreenFilter();
+  if (next.kind === "cities") {
+    next.cities = cities.filter((city) => next.cities.includes(city));
+    if (!next.cities.length) return emptyScreenFilter();
+  }
+  if (next.kind !== "all" && next.kind !== "new" && next.kind !== "cities") {
+    return emptyScreenFilter();
+  }
+  if (next.kind !== "cities") next.cities = [];
+  return next;
+}
+
+function appliedFilterCount(filter = state.screenFilter) {
+  if (filter.kind === "cities") return filter.cities.length;
+  if (filter.kind === "new") return 1;
+  return 0;
+}
+
+function syncLegacyCity() {
+  const filter = state.screenFilter;
+  if (filter.kind === "new") state.city = "Nauji";
+  else if (filter.kind === "cities" && filter.cities.length === 1) state.city = filter.cities[0];
+  else state.city = "Visi";
+}
+
+function resetListFilter() {
+  state.screenFilter = emptyScreenFilter();
+  screenFilterDraft = null;
+  syncLegacyCity();
+  const menu = $("#screenFilterMenu");
+  const button = $("#screenFilterButton");
+  if (menu) menu.hidden = true;
+  if (button) button.setAttribute("aria-expanded", "false");
+}
+
+function screenMatchesListFilter(screen, filter = state.screenFilter) {
+  if (filter.kind === "new") return isNewScreen(screen);
+  if (filter.kind === "cities") return filter.cities.includes(screenGroupCity(screen));
+  return true;
+}
+
+function closeScreenFilterMenu() {
+  screenFilterDraft = null;
+  const menu = $("#screenFilterMenu");
+  const button = $("#screenFilterButton");
+  if (menu) menu.hidden = true;
+  if (button) button.setAttribute("aria-expanded", "false");
+}
+
+function openScreenFilterMenu() {
+  if (publicCampaignState.locked) return;
+  screenFilterDraft = cloneScreenFilter(state.screenFilter);
+  const menu = $("#screenFilterMenu");
+  const button = $("#screenFilterButton");
+  if (menu) menu.hidden = false;
+  if (button) button.setAttribute("aria-expanded", "true");
+  renderScreenFilterMenu();
+}
+
+function appliedFilterChips(filter) {
+  if (filter.kind === "new") return [{ key: "new", label: "Nauji" }];
+  if (filter.kind === "cities") {
+    return filter.cities.map((city) => ({ key: city, label: filterCityLabel(city) }));
+  }
+  return [];
+}
+
+function renderScreenFilterChrome() {
+  state.screenFilter = normalizeScreenFilter(state.screenFilter);
+  syncLegacyCity();
+  const badge = $("#screenFilterBadge");
+  if (badge) badge.hidden = true;
+  const button = $("#screenFilterButton");
+  if (button) {
+    button.classList.toggle("is-active", appliedFilterCount() > 0);
+    button.disabled = Boolean(publicCampaignState.locked);
+    button.setAttribute("aria-expanded", screenFilterDraft ? "true" : "false");
+  }
+  const applied = $("#screenFilterApplied");
+  if (applied) applied.innerHTML = "";
+}
+
+function commitScreenFilter(filter) {
+  state.screenFilter = normalizeScreenFilter(filter);
+  closeScreenFilterMenu();
+  renderScreens();
+}
+
+function renderScreenFilterMenu() {
+  const menu = $("#screenFilterMenu");
+  if (!menu || !screenFilterDraft) return;
+  screenFilterDraft = normalizeScreenFilter(screenFilterDraft);
+  const pool = modeScreens();
+  const freshCount = pool.filter(isNewScreen).length;
+  const draft = screenFilterDraft;
+  const option = (kind, icon, label, count) => {
+    const on = draft.kind === kind;
+    return `<button type="button" class="screen-filter-option${on ? " is-on" : ""}" data-filter-kind="${kind}" aria-pressed="${on ? "true" : "false"}"><span class="screen-filter-mark">${icon}</span><span>${label}</span><span class="screen-filter-count">${count}</span></button>`;
+  };
+  const checkIcon = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.2 8.2 6.4 11.4 12.8 4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const cities = screenFilterCityOrder().map((city) => {
+    const on = draft.kind === "cities" && draft.cities.includes(city);
+    const count = pool.filter((screen) => screenGroupCity(screen) === city).length;
+    return `<button type="button" class="screen-filter-city${on ? " is-on" : ""}" data-filter-city="${city}" aria-pressed="${on ? "true" : "false"}"><span class="screen-filter-mark">${on ? checkIcon : ""}</span><span>${filterCityLabel(city)}</span><span class="screen-filter-count">${count}</span></button>`;
   }).join("");
+  const freshRow = freshCount
+    ? option("new", `<span class="screen-filter-dot" aria-hidden="true"></span>`, "Nauji", freshCount)
+    : "";
+  const body = menu.querySelector(".screen-filter-menu-body");
+  const scrollTop = body ? body.scrollTop : 0;
+  menu.innerHTML = `
+    <div class="screen-filter-menu-body">
+      ${option("all", draft.kind === "all" ? checkIcon : "", "Visi miestai", pool.length)}
+      ${freshRow}
+      <div class="screen-filter-kicker">Miestai</div>
+      ${cities}
+    </div>
+    <div class="screen-filter-actions">
+      <button type="button" data-filter-clear>Valyti</button>
+    </div>`;
+  const nextBody = menu.querySelector(".screen-filter-menu-body");
+  if (nextBody) nextBody.scrollTop = scrollTop;
+}
+
+function renderCityFilters() {
+  renderScreenFilterChrome();
+  if (screenFilterDraft) renderScreenFilterMenu();
+  else {
+    const menu = $("#screenFilterMenu");
+    if (menu) menu.hidden = true;
+  }
   renderPackageFilters();
 }
 
@@ -1892,9 +2624,13 @@ function toggleHourRow(hourIndex) {
 }
 
 function renderGrid() {
-  const locked = publicCampaignState.locked;
-  const viewsPerHour = getViewsPerHour();
   const table = $("#scheduleGrid");
+  if (!table) return;
+  table.hidden = false;
+  syncBarterChrome();
+  const idle = barterLayoutBlocked;
+  const locked = publicCampaignState.locked || idle;
+  const viewsPerHour = getViewsPerHour();
   table.classList.toggle("viaduct-grid", isViaductMode());
   table.innerHTML = `
     <thead><tr>
@@ -1925,7 +2661,7 @@ function renderGrid() {
             >${hour}–${hour + 1}</button>
           </td>
           ${dayLabels.map((_, dayIndex) => {
-            const active = state.grid[dayIndex][hourIndex];
+            const active = idle ? false : state.grid[dayIndex][hourIndex];
             const label = active && isViaductMode() ? String(viewsPerHour) : "";
             return `<td><button
               type="button"
@@ -2128,6 +2864,12 @@ function formatScreenCount(count) {
   if (lastOne === 1) return `${count} ekranas`;
   if (lastOne >= 2 && lastOne <= 9) return `${count} ekranai`;
   return `${count} ekranų`;
+}
+
+function cityHeadCount(screens) {
+  const picked = screens.filter((screen) => screen.selected).length;
+  if (!picked) return formatScreenCount(screens.length);
+  return `<b>${picked}</b> / ${screens.length}`;
 }
 
 const mockOrders = [
@@ -2384,7 +3126,7 @@ function renderOrders() {
     <tr data-order-id="${order.id}">
       <td><div class="order-client"><span class="order-client-name">${order.client}</span>${order.special ? '<span class="spec-badge">SPEC</span>' : ""}</div></td>
       <td>${order.agency}</td>
-      <td>${String(order.id).replace("-b", "")}</td>
+      <td>${shortOrderDigits(order.id) || "—"}</td>
       <td><span class="status-badge ${order.status === "Patvirtinta" ? "approved" : "pending"}">${order.status}</span></td>
       <td>${order.from}</td>
       <td>${order.to}</td>
@@ -2395,12 +3137,41 @@ function renderOrders() {
     </tr>`).join("");
 }
 
+function syncCalculatorChrome(calculator) {
+  let icon = document.getElementById("appFavicon");
+  if (!icon) {
+    icon = document.createElement("link");
+    icon.id = "appFavicon";
+    icon.rel = "icon";
+    document.head.appendChild(icon);
+  }
+  let theme = document.getElementById("appThemeColor");
+  if (!theme) {
+    theme = document.createElement("meta");
+    theme.id = "appThemeColor";
+    theme.setAttribute("name", "theme-color");
+    document.head.appendChild(theme);
+  }
+  if (calculator) {
+    icon.type = "image/svg+xml";
+    icon.href = "/skaiciuokle/favicon.svg?v=20261111-kvadratas";
+    theme.content = "#1d4ed8";
+    document.title = "Piksel | Skaičiuoklė";
+    return;
+  }
+  icon.type = "";
+  icon.href = "/favicon.ico";
+  theme.content = "#f4f6f8";
+  document.title = "Piksel | Užsakymai";
+}
+
 function showView(view) {
   const orders = view === "orders";
   const campaign = view === "campaign";
   const player = view === "player";
   const monitoring = view === "monitoring";
   const calculator = !orders && !campaign && !player && !monitoring;
+  syncCalculatorChrome(calculator);
   $("#calculatorView").hidden = orders || campaign || player || monitoring;
   $("#calculatorFooter").hidden = isEmbedPreview() || orders || campaign || player || monitoring;
   $("#ordersView").hidden = !orders;
@@ -2664,7 +3435,7 @@ function renderQuickOrderModal(order) {
   const selectedScreens = orderScreens(order);
   $("#orderQuickTitle").textContent = order.client;
   $("#orderQuickAgency").textContent = order.agency || "—";
-  $("#orderQuickNumber").textContent = String(order.id).replace("-b", "").replace(/^U-/, "");
+  $("#orderQuickNumber").textContent = shortOrderDigits(order.id) || "—";
   $("#orderQuickClientInput").value = order.client;
   $("#orderQuickStatusSelect").value = order.status === "Patvirtinta" ? "Patvirtinta" : "Nepatvirtinta";
   $("#orderQuickFromInput").value = order.from;
@@ -2806,6 +3577,23 @@ function normalizeResolution(value) {
   return String(value || "").replace(/\s+/g, "").replace("×", "x").toLowerCase();
 }
 
+function parseResolutionSize(value) {
+  const match = normalizeResolution(value).match(/^(\d+)x(\d+)$/);
+  if (!match) return null;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (!width || !height) return null;
+  return { width, height };
+}
+
+function clipFitsScreenSize(clip, screen) {
+  if (clip.width === screen.width && clip.height === screen.height) return true;
+  const left = clip.width * screen.height;
+  const right = clip.height * screen.width;
+  const sameAspect = Math.abs(left - right) / Math.max(left, right, 1) < 0.01;
+  return sameAspect && clip.width >= screen.width && clip.height >= screen.height;
+}
+
 function mediaResolution(item) {
   return item?.width && item?.height ? `${item.width} × ${item.height}` : "Neatpažinta";
 }
@@ -2819,13 +3607,31 @@ function getMediaResolutionCheck(order) {
     grouped.get(key).screens.push(screen.name);
   });
   const media = playerMediaForOrder(order.id);
-  const uploadedKeys = new Set(media.map((item) => normalizeResolution(mediaResolution(item))));
-  const requirements = [...grouped.values()].map((item) => ({ ...item, matched: uploadedKeys.has(item.key) }));
-  const requirementKeys = new Set(requirements.map((item) => item.key));
-  const uploaded = media.map((item) => {
-    const key = normalizeResolution(mediaResolution(item));
-    const requirement = requirements.find((entry) => entry.key === key);
-    return { ...item, resolutionLabel: mediaResolution(item), matchesPlan: requirementKeys.has(key), screens: requirement?.screens || [] };
+  const clipSizes = media.map((item) => ({
+    item,
+    size: item?.width && item?.height
+      ? { width: item.width, height: item.height }
+      : parseResolutionSize(mediaResolution(item)),
+  }));
+  const requirements = [...grouped.values()].map((item) => {
+    const screenSize = parseResolutionSize(item.key);
+    const matched = screenSize
+      ? clipSizes.some((clip) => clip.size && clipFitsScreenSize(clip.size, screenSize))
+      : false;
+    return { ...item, matched };
+  });
+  const uploaded = media.map((item, index) => {
+    const clipSize = clipSizes[index].size;
+    const matchedRequirements = requirements.filter((entry) => {
+      const screenSize = parseResolutionSize(entry.key);
+      return Boolean(clipSize && screenSize && clipFitsScreenSize(clipSize, screenSize));
+    });
+    return {
+      ...item,
+      resolutionLabel: mediaResolution(item),
+      matchesPlan: matchedRequirements.length > 0,
+      screens: [...new Set(matchedRequirements.flatMap((entry) => entry.screens))],
+    };
   });
   return { requirements, uploaded, missing: requirements.filter((item) => !item.matched), ready: requirements.length > 0 && requirements.every((item) => item.matched) };
 }
@@ -3046,7 +3852,7 @@ function renderOrderDetail() {
   if (!Array.isArray(order.enabledScreens)) order.enabledScreens = selectedScreens.map((screen) => screen.name);
   const media = detailMedia();
   const resolutionCheck = getMediaResolutionCheck(order);
-  const orderNumber = `U-${String(order.id).replace("-b", "")}`;
+  const orderNumber = formatCampaignNo(`U-${String(order.id).replace("-b", "")}`);
   const agencyOrClient = order.agency && order.agency !== "—" ? order.agency : order.client;
 
   $("#campaignTitle").textContent = `${order.client} · ${orderNumber}`;
@@ -3108,7 +3914,7 @@ function renderOrderDetail() {
 
   document.querySelector(".topbar-meta span:nth-child(1) strong").textContent = order.client;
   document.querySelector(".topbar-meta span:nth-child(3) strong").textContent = order.agency;
-  document.querySelector(".topbar-meta span:nth-child(5) strong").textContent = `U-${String(order.id).replace("-b", "")}`;
+  document.querySelector(".topbar-meta span:nth-child(5) strong").textContent = formatCampaignNo(`U-${String(order.id).replace("-b", "")}`);
   renderOrderPlan(order);
   if (!$("#mediaCheckModal").hidden) renderMediaCheckModal();
   hydrateOrderMedia(order.id).then((changed) => {
@@ -3493,8 +4299,20 @@ function allocateLowestOccupancy() {
 }
 
 function nextCampaignNumber() {
-  const savedNumbers = savedOrders.map((order) => Number(String(order.id).replace(/\D/g, ""))).filter(Number.isFinite);
-  return Math.max(1990, ...savedNumbers) + 1;
+  const values = [
+    ...readHubTestOrders().map((order) => order.invoice_id || order.id),
+    ...savedOrders.map((order) => order.id),
+  ];
+  const used = new Set();
+  for (const value of values) {
+    const digits = String(value || "").replace(/\D/g, "");
+    if (!digits || digits.length > 6) continue;
+    const n = Number(digits);
+    if (Number.isFinite(n)) used.add(n);
+  }
+  let n = 7001;
+  while (used.has(n)) n += 1;
+  return n;
 }
 
 /** Test orderių kelias: nerašome į Supabase / live PB — tik localStorage. */
@@ -3510,11 +4328,26 @@ const testOrderDraft = {
 /** 'start' = iš test orderių → skaičiuoklė; 'finish' = iš skaičiuoklės be draft */
 let createModalMode = "start";
 
+function shortOrderDigits(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (!digits) return "";
+  return digits.length > 4 ? digits.slice(-4) : digits;
+}
+
+function formatCampaignNo(value) {
+  const raw = String(value || "").trim();
+  const prefixed = raw.match(/^([A-Z])-(.*)$/);
+  const prefix = prefixed ? prefixed[1] : "U";
+  const short = shortOrderDigits(prefixed ? prefixed[2] : raw);
+  if (!short) return `${prefix}—`;
+  return `${prefix}-${short}`;
+}
+
 function updateTopbarMeta(client, agency, campaignNo) {
   const strongs = document.querySelectorAll(".topbar-meta strong");
   if (strongs[0]) strongs[0].textContent = client || "X";
   if (strongs[1]) strongs[1].textContent = agency || "X";
-  if (strongs[2]) strongs[2].textContent = campaignNo || "U-—";
+  if (strongs[2]) strongs[2].textContent = formatCampaignNo(campaignNo);
 }
 
 function resetCalculatorForNewTestOrder() {
@@ -3534,7 +4367,6 @@ function resetCalculatorForNewTestOrder() {
   if (copyBtn) copyBtn.hidden = true;
   $("#calculatorView")?.classList.remove("public-readonly");
   $("#calculatorView")?.classList.remove("public-mode-viaducts", "public-mode-screens");
-  $("#resetButton").hidden = true;
   $("#createOrderButton").hidden = false;
   resetScreenSelectionDefaults();
   $("#searchInput").value = "";
@@ -3583,6 +4415,7 @@ const CANONICAL_AGENCY_OPTIONS = [
   "DDB",
   "Dentsu",
   "Havas Media",
+  "Inspired",
   "MBD",
   "McCann",
   "Media House",
@@ -3596,6 +4429,20 @@ const CANONICAL_AGENCY_OPTIONS = [
 
 function getSelectedBuyerKind() {
   return $("#buyerKindClient")?.checked ? "client" : "agency";
+}
+
+function setOrderPlanSelection(mode) {
+  const next = mode === "viaducts" ? "viaducts" : "screens";
+  document.querySelectorAll("#orderPlanTabs [data-order-plan]").forEach((button) => {
+    const active = button.dataset.orderPlan === next;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", active ? "true" : "false");
+  });
+}
+
+function readSelectedOrderPlan() {
+  const active = document.querySelector("#orderPlanTabs [data-order-plan].active");
+  return active?.dataset.orderPlan === "viaducts" ? "viaducts" : "screens";
 }
 
 function syncBuyerKindFields(preferredAgency = "") {
@@ -3639,6 +4486,7 @@ function readCampaignBuyerValue() {
 }
 
 function openCreateCampaignModal(mode = "start") {
+  void loadPlayAgencyOptions();
   createModalMode = mode;
   const number = nextCampaignNumber();
   const existingAgency = testOrderDraft.active ? testOrderDraft.agency : "";
@@ -3648,14 +4496,15 @@ function openCreateCampaignModal(mode = "start") {
   $("#buyerKindAgency").checked = !existingAgency || isKnownAgency;
   $("#buyerKindClient").checked = Boolean(existingAgency) && !isKnownAgency;
   syncBuyerKindFields(existingAgency);
-  $("#createCampaignTitle").textContent = mode === "start" ? "Naujas test orderis" : "Išsaugoti test orderį";
+  setOrderPlanSelection(mode === "start" ? "screens" : state.mode);
+  $("#createCampaignTitle").textContent = mode === "start" ? "Naujas užsakymas" : "Išsaugoti užsakymą";
   const subtitle = $("#createCampaignModal .campaign-modal-header p");
   if (subtitle) {
     subtitle.textContent = mode === "start"
-      ? "Įrašykite pavadinimą, pasirinkite agentūrą arba klientą, tada tęskite į skaičiuoklę."
-      : "Patvirtinkite pavadinimą — planas bus įrašytas į test orderius.";
+      ? "Įrašykite pavadinimą, pasirinkite planą ir agentūrą arba klientą."
+      : "Patvirtinkite pavadinimą ir planą — jis bus įrašytas į užsakymus.";
   }
-  $("#confirmCampaignCreate").textContent = mode === "start" ? "Išsaugoti ir tęsti" : "Išsaugoti į test orderius";
+  $("#confirmCampaignCreate").textContent = mode === "start" ? "Išsaugoti ir tęsti" : "Išsaugoti užsakymą";
   $("#createCampaignModal").hidden = false;
   window.setTimeout(() => $("#newCampaignClient").focus(), 0);
 }
@@ -3664,13 +4513,31 @@ function closeCreateCampaignModal() {
   $("#createCampaignModal").hidden = true;
 }
 
-function beginTestOrderDraft({ client, agency, id }) {
+function applyChosenOrderPlan(mode) {
+  const next = mode === "viaducts" ? "viaducts" : "screens";
+  state.search = "";
+  if ($("#searchInput")) $("#searchInput").value = "";
+  resetListFilter();
+  if (state.mode !== next) {
+    if (next === "screens") state.screenGrid = null;
+    setCalculatorMode(next);
+    return;
+  }
+  if (next === "viaducts") ensureAllViaductsSelected();
+  syncCalculatorModeUI();
+  renderCityFilters();
+  renderGrid();
+  renderScreens();
+}
+
+function beginTestOrderDraft({ client, agency, id, plan }) {
   testOrderDraft.active = true;
   testOrderDraft.client = client;
   testOrderDraft.agency = agency;
   testOrderDraft.id = String(id).replace(/^[A-Z]-/, "");
   updateTopbarMeta(client, agency, `U-${testOrderDraft.id}`);
   resetCalculatorForNewTestOrder();
+  applyChosenOrderPlan(plan);
   ensureShareLinkForCurrentPlan();
   setCreateOrderButtonLabel();
   showView("calculator");
@@ -3680,6 +4547,9 @@ function beginTestOrderDraft({ client, agency, id }) {
 /** Hub Planas → atidaro esamą test orderį be reset į Ekranai tabą. */
 async function resumeHubTestOrder(order) {
   if (!order) return;
+  if (orderIsBarter(order)) {
+    barterLayoutBlocked = true;
+  }
   testOrderDraft.active = true;
   testOrderDraft.client = order.client || "Test";
   testOrderDraft.agency = order.agency || "—";
@@ -3687,9 +4557,20 @@ async function resumeHubTestOrder(order) {
     .replace(/^[A-Z]-/, "")
     .replace(/^T-/, "");
   applyOrderSnapshotToCalculator(order);
-  if (!showShareLinkForOrder(order)) ensureShareLinkForCurrentPlan();
+  if (barterLayoutBlocked) {
+    screens.forEach((screen) => {
+      if (!isPikselRegularCalculatorScreen(screen)) screen.selected = false;
+    });
+    if (state.mode !== "screens") state.mode = "screens";
+    syncGoShareLinkVisibility({ hide: true });
+    syncCalculatorModeUI();
+    renderCityFilters();
+    renderGrid();
+    renderScreens();
+  } else if (!showShareLinkForOrder(order)) {
+    ensureShareLinkForCurrentPlan();
+  }
   showView("calculator");
-  $("#resetButton").hidden = true;
   $("#createOrderButton").hidden = false;
   setCreateOrderButtonLabel();
   applyHeadingActionsChrome();
@@ -3971,7 +4852,6 @@ function setPublicCampaignMode(campaign) {
     exportBtn.disabled = false;
   }
   if (!isClientShareView()) {
-    $("#resetButton").hidden = true;
     $("#createOrderButton").hidden = false;
     setCreateOrderButtonLabel();
     syncGoShareLinkVisibility({ hide: false });
@@ -3996,7 +4876,7 @@ function setPublicCampaignMode(campaign) {
 
   document.querySelector(".topbar-meta span:nth-child(1) strong").textContent = campaign.client_name || campaign.name;
   document.querySelector(".topbar-meta span:nth-child(3) strong").textContent = campaign.agency_name || "—";
-  document.querySelector(".topbar-meta span:nth-child(5) strong").textContent = `U-${campaign.order_no}`;
+  document.querySelector(".topbar-meta span:nth-child(5) strong").textContent = formatCampaignNo(`U-${campaign.order_no}`);
 }
 
 function normalizePublicGrid(grid) {
@@ -4014,8 +4894,6 @@ function setInternalPlanEditMode(order) {
   if (notice) notice.hidden = true;
   $("#calculatorView").classList.remove("public-readonly");
 
-  $("#resetButton").hidden = false;
-  $("#resetButton").textContent = "← Grįžti į orderį";
   $("#createOrderButton").hidden = false;
   setCreateOrderButtonLabel();
   syncGoShareLinkVisibility({ hide: false });
@@ -4035,7 +4913,6 @@ function exitInternalPlanEditMode() {
   internalPlanEditState.orderId = null;
   $("#publicCampaignNotice").hidden = true;
   $("#calculatorView").classList.remove("public-readonly");
-  $("#resetButton").hidden = true;
   $("#createOrderButton").hidden = false;
   syncGoShareLinkVisibility({ hide: false });
   setCreateOrderButtonLabel();
@@ -4049,7 +4926,7 @@ function editActiveOrderPlan() {
   screens.forEach((screen) => {
     screen.selected = selectedIds.has(String(screen.id));
   });
-  state.city = "Visi";
+  resetListFilter();
   state.search = "";
   state.grid = getOrderCampaignStats(order).grid;
   state.preset = presetFromIntensity(order.intensity);
@@ -4147,15 +5024,40 @@ function syncSharedTestOrder(record) {
   if (index < 0) return;
   const previous = orders[index];
   const patch = record.orderPatch;
-  orders[index] = { ...previous, ...patch, details: {
+  const next = { ...previous, ...patch, details: {
     ...previous.details, ...patch.details,
     plan: { ...previous.details?.plan, ...patch.details?.plan },
   }};
+  if (JSON.stringify(previous) === JSON.stringify(next)) return;
+  orders[index] = next;
   writeHubTestOrders(orders);
   notifyHubTestOrdersChanged(record.orderId);
+  pushCalculatorOrderToCloud(orders[index]);
 }
 
+function publicRemoteFingerprint(payload) {
+  const campaign = payload?.campaign || {};
+  const screens = Array.isArray(payload?.screens) ? payload.screens : [];
+  return JSON.stringify({
+    locked: Boolean(payload?.locked),
+    from: campaign.date_from,
+    to: campaign.date_to,
+    clip: campaign.clip_duration_seconds,
+    intensity: campaign.intensity,
+    grid: campaign.grid,
+    price: campaign.final_price,
+    screens: screens.map((row) => [
+      row.screen_id || row.catalogId || row.name || "",
+      row.impressions,
+      row.gross_price,
+    ]),
+  });
+}
+
+let lastPublicRemoteFingerprint = "";
+
 function activateSharedPlan(record) {
+  lastPublicRemoteFingerprint = publicRemoteFingerprint(record);
   publicCampaignState.mock = false;
   publicCampaignState.orderId = record.orderId;
   if (!isStaffPlanView()) {
@@ -4235,8 +5137,10 @@ async function loadPublicCampaignFromUrl(forcedToken = "") {
 }
 
 async function refreshPublicCampaignLock() {
-  if (!publicCampaignState.active || !publicCampaignState.token || !isClientShareView()) return;
-  if (findHubTestOrder(publicCampaignState.orderId)?.approved) {
+  const client = isClientShareView();
+  const staff = isStaffPlanView();
+  if (!publicCampaignState.active || !publicCampaignState.token || (!client && !staff)) return;
+  if (client && findHubTestOrder(publicCampaignState.orderId)?.approved) {
     applyClientPlanLock(true);
     return;
   }
@@ -4246,19 +5150,29 @@ async function refreshPublicCampaignLock() {
       `/api/play-campaigns/${encodeURIComponent(publicCampaignState.token)}`
     );
     const locked = Boolean(payload?.locked) || publicCampaignIsLocked(campaignFromPublicRecord(payload));
-    if (locked !== publicCampaignState.locked) {
+    if (client && locked !== publicCampaignState.locked) {
       applyClientPlanLock(locked, payload);
-      return;
     }
-    if (locked || !publicSaveReady || publicSaveInFlight || publicPlanSnapshot() !== publicSavedSnapshot) return;
     const campaign = payload?.campaign;
     if (!campaign) return;
     const incoming = Array.isArray(payload.screens) ? payload.screens : [];
-    if (incoming.length) {
-      applyPublicCampaignPayload(payload.token, campaignFromPublicRecord(payload), incoming);
-      syncSharedTestOrder(payload);
-      initializePublicAutosave();
+    if (!incoming.length) return;
+    const fingerprint = publicRemoteFingerprint(payload);
+    if (fingerprint === lastPublicRemoteFingerprint) {
+      if (!openedOrderTouched && publicPlanSnapshot() !== publicSavedSnapshot) initializePublicAutosave();
+      return;
     }
+    if (!publicSaveReady || publicSaveInFlight) return;
+    if (openedOrderTouched && publicPlanSnapshot() !== publicSavedSnapshot) return;
+    lastPublicRemoteFingerprint = fingerprint;
+    applyPublicCampaignPayload(
+      payload.token,
+      campaignFromPublicRecord(payload),
+      incoming,
+      { staffMirror: staff && !client }
+    );
+    syncSharedTestOrder(payload);
+    initializePublicAutosave();
   } catch (error) {
     console.warn("Nepavyko patikrinti kampanijos būsenos.", error);
   }
@@ -4281,10 +5195,11 @@ function applyClientPlanLock(locked, record) {
 }
 
 function startPublicCampaignLockCheck() {
-  if (!isClientShareView()) return;
+  if (!isClientShareView() && !isStaffPlanView()) return;
   if (publicCampaignState.lockCheckTimer) return;
   publicCampaignState.lockCheckTimer = window.setInterval(refreshPublicCampaignLock, 2500);
   window.addEventListener("focus", refreshPublicCampaignLock);
+  if (!isClientShareView()) return;
   try {
     const lockChannel = new BroadcastChannel("piksel-public-plan-lock");
     lockChannel.addEventListener("message", (event) => {
@@ -4307,6 +5222,73 @@ function startPublicCampaignLockCheck() {
     });
   } catch {
     /* ignore */
+  }
+}
+
+let staffPlanSyncStarted = false;
+
+function beginStaffPlanSync() {
+  if (staffPlanSyncStarted || isClientShareView() || !isStaffPlanView()) return;
+  const token = publicCampaignState.token || getGoMockTokenForMode();
+  if (!token) return;
+  staffPlanSyncStarted = true;
+  publicCampaignState.token = token;
+  if (!publicCampaignState.orderId) {
+    const orderId = currentShareOrderId();
+    if (orderId) publicCampaignState.orderId = orderId;
+  }
+  const order = findHubTestOrder(publicCampaignState.orderId);
+  if (!publicCampaignState.campaign) {
+    publicCampaignState.campaign = {
+      client_name: order?.client || testOrderDraft.client || "",
+      name: order?.client || testOrderDraft.client || "",
+      agency_name: order?.agency || testOrderDraft.agency || "",
+      order_no: String(order?.invoice_id || testOrderDraft.id || ""),
+      status: order?.approved ? "approved" : "awaiting_approval",
+    };
+  }
+  publicCampaignState.active = true;
+  initializePublicAutosave();
+  startPublicCampaignLockCheck();
+  void reconcileStaffPlanWithClient(token);
+}
+
+async function reconcileStaffPlanWithClient(token) {
+  try {
+    const payload = await playCampaignRequest(
+      `/api/play-campaigns/${encodeURIComponent(token)}`
+    );
+    if (publicSaveInFlight || openedOrderTouched) return;
+    const incoming = Array.isArray(payload?.screens) ? payload.screens : [];
+    const fingerprint = publicRemoteFingerprint(payload);
+    const localFingerprint = publicRemoteFingerprint(JSON.parse(publicPlanSnapshot()));
+    const localHasScreens = JSON.parse(publicPlanSnapshot()).screens.length > 0;
+    if (!openedOrderTouched && incoming.length && fingerprint !== localFingerprint) {
+      lastPublicRemoteFingerprint = fingerprint;
+      applyPublicCampaignPayload(
+        payload.token || token,
+        campaignFromPublicRecord(payload),
+        incoming,
+        { staffMirror: true }
+      );
+      syncSharedTestOrder(payload);
+      initializePublicAutosave();
+      return;
+    }
+    lastPublicRemoteFingerprint = fingerprint;
+    if (fingerprint !== localFingerprint && localHasScreens) {
+      publicSavedSnapshot = "";
+      await updatePublicCampaign();
+    }
+  } catch (error) {
+    if (error?.status === 404 && !openedOrderTouched) {
+      const created = await createGoMockFromCalculator({ openPreview: false, copy: false });
+      if (created?.persisted) {
+        publicSavedSnapshot = publicPlanSnapshot();
+        lastPublicRemoteFingerprint = publicRemoteFingerprint(JSON.parse(publicSavedSnapshot));
+        publicSaveStatus("Išsaugota");
+      }
+    }
   }
 }
 
@@ -4358,6 +5340,11 @@ function schedulePublicSave() {
 ["input", "change", "click", "pointerup"].forEach((type) => {
   document.addEventListener(type, () => setTimeout(schedulePublicSave, 0));
 });
+["input", "change"].forEach((type) => {
+  document.addEventListener(type, () => {
+    openedOrderTouched = true;
+  });
+});
 window.addEventListener("beforeunload", (event) => {
   if (publicSaveReady && publicCampaignState.active &&
       (publicSaveInFlight || publicPlanSnapshot() !== publicSavedSnapshot)) {
@@ -4366,15 +5353,21 @@ window.addEventListener("beforeunload", (event) => {
   }
 });
 
+function rememberPublicFingerprint(payload) {
+  if (typeof publicRemoteFingerprint !== "function") return;
+  lastPublicRemoteFingerprint = publicRemoteFingerprint(payload);
+}
+
 async function updatePublicCampaign() {
-  if (!publicSaveReady || !publicCampaignState.active || publicCampaignState.locked || publicSaveInFlight) return;
+  if (!publicSaveReady || !publicCampaignState.active || publicCampaignState.locked || publicSaveInFlight) return false;
   clearTimeout(publicSaveTimer);
   const snapshot = publicPlanSnapshot();
-  if (snapshot === publicSavedSnapshot) return;
+  if (snapshot === publicSavedSnapshot) return true;
   const payload = JSON.parse(snapshot);
   if (!payload.screens.length) {
     publicSaveStatus("Neišsaugota: pasirinkite bent vieną ekraną");
-    return;
+    showToast("Pirmiausia pasirinkite bent vieną ekraną");
+    return false;
   }
   publicSaveInFlight = true;
   publicSaveStatus("Saugoma…");
@@ -4388,21 +5381,88 @@ async function updatePublicCampaign() {
     publicCampaignState.campaign = payload.campaign;
     publicCampaignState.mock = false;
     publicSavedSnapshot = snapshot;
+    rememberPublicFingerprint({
+      campaign: payload.campaign,
+      screens: payload.screens,
+    });
     succeeded = true;
     publicSaveStatus("Išsaugota");
   } catch (error) {
-    publicSaveStatus("Nepavyko išsaugoti — spauskite Išsaugoti ir bandykite dar kartą");
-    if (error?.status === 409) {
-      publicCampaignState.locked = true;
-      setPublicCampaignMode({ ...publicCampaignState.campaign, locked_for_client: true });
-      renderGrid();
-      renderScreens();
+    if (error?.status === 404) {
+      const created = await createGoMockFromCalculator({ openPreview: false, copy: false });
+      if (created?.persisted) {
+        publicCampaignState.token = created.token;
+        publicSavedSnapshot = snapshot;
+        rememberPublicFingerprint({
+          campaign: payload.campaign,
+          screens: payload.screens,
+        });
+        succeeded = true;
+        publicSaveStatus("Išsaugota");
+      } else {
+        publicSaveStatus("Nepavyko išsaugoti — spauskite Išsaugoti ir bandykite dar kartą");
+        showToast("Nepavyko išsaugoti — bandykite dar kartą");
+      }
+    } else {
+      publicSaveStatus("Nepavyko išsaugoti — spauskite Išsaugoti ir bandykite dar kartą");
+      if (error?.status === 409) {
+        publicCampaignState.locked = true;
+        setPublicCampaignMode({ ...publicCampaignState.campaign, locked_for_client: true });
+        renderGrid();
+        renderScreens();
+      }
+      showToast(error instanceof Error ? error.message : "Nepavyko išsaugoti pakeitimų");
     }
-    showToast(error instanceof Error ? error.message : "Nepavyko išsaugoti pakeitimų");
   } finally {
     publicSaveInFlight = false;
     // Edits made during a request are sent afterwards, never concurrently.
     if (succeeded) schedulePublicSave();
+  }
+  return succeeded;
+}
+
+async function flushPublicCampaignFromButton() {
+  if (!publicCampaignState.active || publicCampaignState.locked || !publicCampaignState.token) return true;
+  const started = Date.now();
+  while (publicSaveInFlight && Date.now() - started < 8000) {
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  if (!publicSaveReady) initializePublicAutosave();
+  if (publicPlanSnapshot() === publicSavedSnapshot) return true;
+  return updatePublicCampaign();
+}
+
+async function saveOpenedTestOrderFromButton() {
+  const selectedCount = selectedModeScreens().length;
+  if (!selectedCount) {
+    showToast("Pirmiausia pasirinkite bent vieną ekraną");
+    return;
+  }
+  setCreateOrderButtonBusy(true);
+  try {
+    const plan = buildExcelPlan();
+    const hubId = getTestOrderIdFromUrl() || `test-${testOrderDraft.id || Date.now()}`;
+    const saved = upsertHubTestOrderFromPlan(plan, {
+      id: hubId,
+      client: testOrderDraft.client,
+      agency: testOrderDraft.agency,
+    });
+    await flushPublicCampaignFromButton();
+    const orderId = saved?.id || hubId;
+    testOrderDraft.active = false;
+    testOrderDraft.client = "";
+    testOrderDraft.agency = "";
+    testOrderDraft.id = "";
+    if (isOpenedFromHub()) {
+      finishHubOpenedSave();
+      return;
+    }
+    showToast("Užsakymas išsaugotas");
+    window.location.href = `/test-orders?open=${encodeURIComponent(orderId)}`;
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : "Nepavyko išsaugoti užsakymo");
+  } finally {
+    setCreateOrderButtonBusy(false);
   }
 }
 
@@ -4512,15 +5572,19 @@ async function copyPublicCampaign() {
 }
 
 function calculateScreen(screen, stats, completeCities) {
-  if (stats.activeSlots === 0) return null;
+  const viaduct = Boolean(screen.viaduct);
+  if (!viaduct && stats.activeSlots === 0) return null;
+  if (viaduct && !stats.days) return null;
   const duration = getClipDurationSeconds();
   const clipMultiplier = duration / 10;
   const frequency = getViewsPerHour();
-  const impressions = stats.activeSlots * frequency;
+  // Pocket viaduko parodymus skaičiuoja nuo visų 17 valandų, ne nuo pažymėtų langelių.
+  const impressions = viaduct ? stats.days * 17 * frequency : stats.activeSlots * frequency;
   const avgViewsPerDay = stats.days ? impressions / stats.days : 0;
   const priceTiers = Object.entries(screen.priceByAvgViewsPerDay)
     .map(([threshold, price]) => ({ threshold: Number(threshold), price: Number(price) }))
     .filter((tier) => Number.isFinite(tier.threshold) && Number.isFinite(tier.price))
+    .filter((tier) => !viaduct || tier.threshold > 0)
     .sort((a, b) => a.threshold - b.threshold);
   const applicableTier = priceTiers.filter((tier) => avgViewsPerDay >= tier.threshold).at(-1);
   const baseClipPrice = applicableTier?.price ?? priceTiers[0]?.price ?? 0;
@@ -4769,32 +5833,105 @@ async function downloadHubCombinedPlanExcel(plan = buildExcelPlan()) {
 }
 
 async function exportCombinedPlanExcel(plan = buildExcelPlan()) {
-  await ensureExcelLibs();
-  const payload = getActiveBillingPeriods()?.length
-    ? buildExcelPlanForExport()
-    : plan;
-  const activeCount = (payload.screens || []).filter((screen) => screen.active).length;
+  const activeCount = (plan.screens || []).filter((screen) => screen.active).length;
   if (!activeCount) throw new Error("Pasirinkite bent vieną ekraną");
   // Viadukai — lokalus Codex generatorius (Hub dar nepalaiko)
-  if (plan.viaduct && window.PikselExcel?.exportPlan) {
+  if (plan.viaduct) {
+    await ensureExcelLibs();
     if (!selectedModeScreens().length) ensureAllViaductsSelected();
+    const payload = getActiveBillingPeriods()?.length
+      ? buildExcelPlanForExport()
+      : plan;
     return window.PikselExcel.exportPlan(payload, { suffix: "Bendras" });
   }
   try {
     return await downloadHubCombinedPlanExcel(plan);
   } catch (error) {
+    await ensureExcelLibs();
     if (!window.PikselExcel?.exportPlan) throw error;
+    const payload = getActiveBillingPeriods()?.length
+      ? buildExcelPlanForExport()
+      : plan;
     return window.PikselExcel.exportPlan(payload, { suffix: "Bendras" });
   }
 }
 
+const SCREEN_CITY_ORDER = ["Vilnius", "Kaunas", "Klaipėda", "Šiauliai", "Panevėžys", "Regionai"];
+const REGION_CITY_ORDER = ["Mažeikiai", "Alytus", "Marijampolė", "Utena", "Jonava", "Tauragė", "Joniškis"];
+
+function isRegionCityName(city) {
+  return city === "Regionai" || REGION_CITY_ORDER.includes(city);
+}
+
+function screenGroupCity(screen) {
+  const city = screen?.city || "Kita";
+  return isRegionCityName(city) ? "Regionai" : city;
+}
+
+/** Vilniaus ekranų eilė skaičiuoklėje. Id lieka tie patys. */
+const VILNIUS_SCREEN_ORDER = [
+  "Panorama",
+  "Laisvės kelias",
+  "Narbuto žiedas",
+  "Justiniškės",
+  "Mada",
+  "Ateities",
+  "Riomerio",
+  "Kareivių",
+  "Senukai",
+  "Compensa",
+  "Nordika",
+];
+
+function screenListRank(screen) {
+  if (screen.city === "Vilnius" && !screen.viaduct) {
+    const pinned = VILNIUS_SCREEN_ORDER.indexOf(screen.name);
+    if (pinned >= 0) return pinned + 1;
+    const catalogId = String(screen.catalogId || "");
+    let natural = Number(screen.id) || 0;
+    if (catalogId === "lt01039zirmunai" || screen.name === "Žirmūnai") natural = 15.2;
+    if (catalogId === "lt01038savanoriu" || screen.name === "Savanorių žiedas") natural = 15.4;
+    if (screen.fresh) return 10000 - (Number(screen.priority) || 0);
+    return 100 + natural;
+  }
+  if (screen.fresh) return 10000 - (Number(screen.priority) || 0);
+  return screen.id;
+}
+
+function isNewScreen(screen) {
+  if (screen.fresh) return true;
+  const catalogId = String(screen.catalogId || "");
+  if (
+    catalogId === "lt01042ateities" ||
+    catalogId === "lt01041riomerio" ||
+    catalogId === "lt01039zirmunai" ||
+    catalogId === "lt01038savanoriu"
+  ) return true;
+  if (screen.name === "Riomerio" || screen.name === "Žirmūnai" || screen.name === "Savanorių žiedas") return true;
+  return screen.name === "Ateities" && !screen.viaduct;
+}
+
 function visibleScreens() {
   const query = state.search.trim().toLocaleLowerCase("lt-LT");
-  return modeScreens().filter((screen) => {
-    const matchesCity = state.city === "Visi" || screen.city === state.city;
-    const text = `${screen.name} ${screen.city} ${screen.address}`.toLocaleLowerCase("lt-LT");
-    return matchesCity && (!query || text.includes(query));
-  });
+  return modeScreens()
+    .filter((screen) => {
+      const matchesCity = screenMatchesListFilter(screen);
+      const text = `${screen.name} ${screen.city} ${screen.address}`.toLocaleLowerCase("lt-LT");
+      return matchesCity && (!query || text.includes(query));
+    })
+    .sort((a, b) => {
+      const ai = SCREEN_CITY_ORDER.indexOf(screenGroupCity(a));
+      const bi = SCREEN_CITY_ORDER.indexOf(screenGroupCity(b));
+      const cityDiff = (ai < 0 ? SCREEN_CITY_ORDER.length : ai) - (bi < 0 ? SCREEN_CITY_ORDER.length : bi);
+      if (cityDiff) return cityDiff;
+      if (screenGroupCity(a) === "Regionai") {
+        const ar = REGION_CITY_ORDER.indexOf(a.city);
+        const br = REGION_CITY_ORDER.indexOf(b.city);
+        const regionDiff = (ar < 0 ? REGION_CITY_ORDER.length : ar) - (br < 0 ? REGION_CITY_ORDER.length : br);
+        if (regionDiff) return regionDiff;
+      }
+      return screenListRank(a) - screenListRank(b);
+    });
 }
 
 function screenTypeIcon(type) {
@@ -4807,61 +5944,112 @@ function screenTypeIcon(type) {
   return `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="5" width="13" height="6" rx="1.5" /><path d="M4 5V3.5M12 5V3.5M5 11v1.5M11 11v1.5" /></svg>`;
 }
 
+function scrollToCityList(head) {
+  const scroll = $("#screensTableScroll");
+  const section = head?.nextElementSibling;
+  if (!scroll || !section?.classList.contains("city-screen-group")) return;
+  const index = Number(head.style.getPropertyValue("--city-stick")) || 0;
+  const styles = getComputedStyle(scroll);
+  const colH = parseFloat(styles.getPropertyValue("--screens-colhead-h")) || 0;
+  const headH = head.getBoundingClientRect().height || parseFloat(styles.getPropertyValue("--city-head-h")) || 0;
+  const rowTop = section.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
+  const top = Math.max(0, rowTop - colH - (index + 1) * headH);
+  scroll.scrollTo({ top, behavior: "smooth" });
+}
+
+function syncScreensColheadOffset() {
+  const scroll = $("#screensTableScroll");
+  const head = scroll?.querySelector(".screens-colhead");
+  if (!scroll || !head) return;
+  const height = Math.round(head.getBoundingClientRect().height);
+  if (height > 0) scroll.style.setProperty("--screens-colhead-h", `${height}px`);
+  const cityHead = scroll.querySelector(".city-screen-head");
+  const cityHeight = cityHead ? cityHead.getBoundingClientRect().height : 0;
+  if (cityHeight > 0) scroll.style.setProperty("--city-head-h", `${cityHeight}px`);
+}
+
+function renderScreenRow(screen) {
+  const stats = getStatsForScreen(screen);
+  const calc = calculateScreen(screen, stats);
+  const range = getScreenDateRange(screen);
+  const periodHint = range.isCustom
+    ? formatScreenPeriodHint(range.from, range.to)
+    : "";
+  const showScreenCalendar =
+    state.perScreenDatesMode && screen.selected && !publicCampaignState.locked;
+  const revealAt = packageRevealOrder?.get(screen.id);
+  const revealStyle = revealAt == null ? "" : ` style="--package-delay:${Math.min(revealAt, 14) * 36}ms"`;
+  return `
+    <tr class="${screen.selected ? "selected" : ""} ${screen.id === lastChangedScreenId ? "just-changed" : ""}${revealAt == null ? "" : " package-row-in"}"${revealStyle}>
+      <td>
+        <input class="screen-pick" type="checkbox" data-screen-id="${screen.id}" aria-label="${screen.name}" ${screen.selected ? "checked" : ""} ${publicCampaignState.locked ? "disabled" : ""} />
+        <div class="screen-cell">
+          <div class="screen-copy">
+            <div class="screen-title-line">
+              <strong>${screen.name}</strong>
+              <button type="button" class="screen-info-btn" data-open-screen="${screen.id}" aria-label="Ekrano informacija">i</button>
+              <span class="format-pill ${screen.type === "Video" ? "video" : screen.type === "Viadukas" ? "viaduct" : "static"}">${screenTypeIcon(screen.type)}${screen.type}</span>
+              ${isNewScreen(screen) ? `<span class="new-pill">Naujas</span>` : ""}
+              ${
+                showScreenCalendar
+                  ? `<button type="button" class="screen-period-btn${range.isCustom ? " active" : ""}" data-screen-period="${screen.id}" title="${
+                      range.isCustom
+                        ? `Custom laikotarpis: ${periodHint}`
+                        : "Nustatyti ekrano laikotarpį"
+                    }" aria-label="Ekrano laikotarpis"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5v3M15 2.5v3M3 7.5h14M4.5 4h11A1.5 1.5 0 0 1 17 5.5v10a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15.5v-10A1.5 1.5 0 0 1 4.5 4Z"/></svg></button>`
+                  : ""
+              }
+            </div>
+            ${periodHint ? `<span><em class="screen-period-hint">${periodHint}</em></span>` : ""}
+          </div>
+        </div>
+      </td>
+      <td class="${calc ? "" : "muted-value"}">${calc ? formatNumber.format(calc.impressions) : "—"}</td>
+      <td class="${calc ? "" : "muted-value"}">${calc ? formatNumber.format(calc.ots) : "—"}</td>
+      <td class="${calc ? "" : "muted-value"}">${calc ? calc.clipPrice.toFixed(3) : "—"}</td>
+      <td class="${calc ? "" : "muted-value"}">${calc ? calc.cpt.toFixed(2) : "—"}</td>
+      <td class="${calc ? "" : "muted-value"}">${calc ? formatMoney.format(calc.gross) : "—"}</td>
+      <td class="${calc ? "" : "muted-value"}">${calc ? `${Math.round(calc.screenDiscount * 100)}%` : "—"}</td>
+      <td class="${calc ? "" : "muted-value"}">${calc ? formatMoney.format(calc.net) : "—"}</td>
+    </tr>`;
+}
+
 function renderScreens() {
   const campaignStats = getCampaignStats();
-  const rows = visibleScreens().map((screen) => {
-    const stats = getStatsForScreen(screen);
-    const calc = calculateScreen(screen, stats);
-    const range = getScreenDateRange(screen);
-    const periodHint = range.isCustom
-      ? formatScreenPeriodHint(range.from, range.to)
-      : "";
-    const showScreenCalendar =
-      state.perScreenDatesMode && screen.selected && !publicCampaignState.locked;
-    return `
-      <tr class="${screen.selected ? "selected" : ""} ${screen.id === lastChangedScreenId ? "just-changed" : ""}">
-        <td>
-          <div class="screen-cell">
-            <label class="switch">
-              <input type="checkbox" data-screen-id="${screen.id}" ${screen.selected ? "checked" : ""} ${publicCampaignState.locked ? "disabled" : ""} />
-              <span></span>
-            </label>
-            <div class="screen-copy" data-open-screen="${screen.id}" role="button" tabindex="0" title="Ekrano informacija">
-              <div class="screen-title-line">
-                <strong>${screen.name}</strong>
-                <button type="button" class="screen-info-btn" data-open-screen="${screen.id}" aria-label="Ekrano informacija">i</button>
-                <span class="format-pill ${screen.type === "Video" ? "video" : screen.type === "Statinis" ? "static" : "viaduct"}">${screenTypeIcon(screen.type)}${screen.type}</span>
-                ${
-                  showScreenCalendar
-                    ? `<button type="button" class="screen-period-btn${range.isCustom ? " active" : ""}" data-screen-period="${screen.id}" title="${
-                        range.isCustom
-                          ? `Custom laikotarpis: ${periodHint}`
-                          : "Nustatyti ekrano laikotarpį"
-                      }" aria-label="Ekrano laikotarpis"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5v3M15 2.5v3M3 7.5h14M4.5 4h11A1.5 1.5 0 0 1 17 5.5v10a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15.5v-10A1.5 1.5 0 0 1 4.5 4Z"/></svg></button>`
-                    : ""
-                }
-              </div>
-              <span>${screen.city}${periodHint ? ` · <em class="screen-period-hint">${periodHint}</em>` : ""}</span>
-            </div>
-          </div>
-        </td>
-        <td class="${calc ? "" : "muted-value"}">${calc ? formatNumber.format(calc.impressions) : "—"}</td>
-        <td class="${calc ? "" : "muted-value"}">${calc ? formatNumber.format(calc.ots) : "—"}</td>
-        <td class="${calc ? "" : "muted-value"}">${calc ? calc.clipPrice.toFixed(3) : "—"}</td>
-        <td class="${calc ? "" : "muted-value"}">${calc ? calc.cpt.toFixed(2) : "—"}</td>
-        <td class="${calc ? "" : "muted-value"}">${calc ? formatMoney.format(calc.gross) : "—"}</td>
-        <td class="${calc ? "" : "muted-value"}">${calc ? `${Math.round(calc.screenDiscount * 100)}%` : "—"}</td>
-        <td class="${calc ? "" : "muted-value"}">${calc ? formatMoney.format(calc.net) : "—"}</td>
-      </tr>`;
-  }).join("");
+  const groups = [];
+  for (const screen of visibleScreens()) {
+    const city = screenGroupCity(screen);
+    const last = groups[groups.length - 1];
+    if (!last || last.city !== city) groups.push({ city, screens: [screen] });
+    else last.screens.push(screen);
+  }
+  const offerByCity = new Map(
+    packageUpgradeOffers(campaignStats.days).map((offer) => [offer.city, offer])
+  );
+  const previousOffers = new Set(
+    [...document.querySelectorAll("#screensTableBody [data-complete-package]")].map((el) =>
+      el.getAttribute("data-complete-package")
+    )
+  );
+  const rows = groups
+    .map((group, index) => {
+      const offer = offerByCity.get(group.city);
+      const offerHtml = cityPackageOfferMarkup(offer, Boolean(offer) && !previousOffers.has(group.city));
+      const label = `<div class="city-head-label"${offerHtml ? ' role="button" tabindex="0"' : ""}><strong>${group.city}</strong><span>${cityHeadCount(group.screens)}</span></div>`;
+      const headRole = offerHtml ? "" : ' role="button" tabindex="0"';
+      return `<div class="city-screen-head${offerHtml ? " has-offer" : ""}" style="--city-stick:${index}"${headRole}>${label}${offerHtml}</div><section class="city-screen-group"><table class="screens-table"><tbody>${group.screens.map((screen) => renderScreenRow(screen)).join("")}</tbody></table></section>`;
+    })
+    .join("");
 
-  $("#screensTableBody").innerHTML = rows || `<tr><td colspan="8" style="text-align:center;padding:34px;color:#697386">Ekranų nerasta</td></tr>`;
+  $("#screensTableBody").innerHTML = rows || `<p class="screens-empty">Ekranų nerasta</p>`;
   renderScreensTotals(campaignStats);
   lastChangedScreenId = null;
-  renderPackageFilters();
+  packageRevealOrder = null;
+  renderCityFilters();
   renderSummary(campaignStats);
   syncPerScreenDatesToggleUi();
   syncCampaignWavesUi();
+  syncScreensColheadOffset();
   scheduleHubOpenedPlanSync();
 }
 
@@ -4964,19 +6152,12 @@ function packageUpgradeOffers(envelopeDays) {
   }).filter(Boolean);
 }
 
-function renderPackageUpsell(envelopeDays) {
+function renderPackageUpsell() {
   const host = $("#packageUpsell");
   if (!host) return;
-  const offers = packageUpgradeOffers(envelopeDays);
-  if (!offers.length) {
-    host.hidden = true;
-    host.innerHTML = "";
-    document.body.classList.remove("has-package-upsell");
-    return;
-  }
-  host.hidden = false;
-  document.body.classList.add("has-package-upsell");
-  host.innerHTML = `<div class="package-upsell-inner">${renderPackageStrip(offers)}</div>`;
+  host.hidden = true;
+  host.innerHTML = "";
+  document.body.classList.remove("has-package-upsell");
 }
 
 function renderSummary(campaignStats) {
@@ -5044,17 +6225,72 @@ function createEmptyWave(from = "", to = "") {
   };
 }
 
+function readCampaignWaveRowsFromDom() {
+  return [...document.querySelectorAll("#campaignWavesList .campaign-wave-row")].map((row) => ({
+    id: row.dataset.waveId,
+    from: String(row.querySelector('[data-wave-field="from"]')?.value || "").trim(),
+    to: String(row.querySelector('[data-wave-field="to"]')?.value || "").trim(),
+  }));
+}
+
 function readCampaignWavesDraftFromDom() {
-  const rows = [...document.querySelectorAll("#campaignWavesList .campaign-wave-row")];
-  return rows
-    .map((row) =>
-      normalizeBillingPeriod({
-        id: row.dataset.waveId,
-        from: row.querySelector('[data-wave-field="from"]')?.value,
-        to: row.querySelector('[data-wave-field="to"]')?.value,
-      })
-    )
-    .filter(Boolean);
+  return readCampaignWaveRowsFromDom().map((row) => normalizeBillingPeriod(row)).filter(Boolean);
+}
+
+function shiftIsoDate(iso, days) {
+  const date = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return "";
+  date.setDate(date.getDate() + days);
+  return localDateString(date);
+}
+
+function isoSpanDays(from, to) {
+  const start = new Date(`${from}T12:00:00`);
+  const end = new Date(`${to}T12:00:00`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return -1;
+  return Math.round((end.getTime() - start.getTime()) / 86400000);
+}
+
+function showCampaignWavesError(message) {
+  const hint = $("#campaignWavesGapHint");
+  if (hint) {
+    hint.hidden = false;
+    hint.textContent = message;
+  }
+  showToast(message);
+}
+
+/** Nauja banga nebekopijuoja viso envelope — užima laisvą tarpą arba perpjauna ilgiausią bangą. */
+function suggestAddedWave(rows, envelopeFrom, envelopeTo) {
+  if (rows.some((row) => !row.from || !row.to)) {
+    return { rows, wave: createEmptyWave("", "") };
+  }
+  const complete = rows.map((row) => normalizeBillingPeriod(row)).filter(Boolean);
+  const gapInfo = describeBillingGaps(envelopeFrom, envelopeTo, complete);
+  if (gapInfo?.gaps?.length) {
+    const gap = gapInfo.gaps[0];
+    return { rows, wave: createEmptyWave(gap.from, gap.to) };
+  }
+  const longest = [...complete].sort(
+    (a, b) => isoSpanDays(b.from, b.to) - isoSpanDays(a.from, a.to)
+  )[0];
+  if (!longest || isoSpanDays(longest.from, longest.to) < 2) {
+    return {
+      rows,
+      wave: createEmptyWave("", ""),
+      note: "Šiame laikotarpyje nebėra vietos naujai bangai su gap'u.",
+    };
+  }
+  const gapIndex = Math.floor(isoSpanDays(longest.from, longest.to) / 2);
+  const firstTo = shiftIsoDate(longest.from, gapIndex - 1);
+  const secondFrom = shiftIsoDate(longest.from, gapIndex + 1);
+  if (!firstTo || !secondFrom || firstTo < longest.from || secondFrom > longest.to) {
+    return { rows, wave: createEmptyWave("", "") };
+  }
+  return {
+    rows: rows.map((row) => (row.id === longest.id ? { ...row, to: firstTo } : row)),
+    wave: createEmptyWave(secondFrom, longest.to),
+  };
 }
 
 function updateCampaignWavesGapHint() {
@@ -5187,10 +6423,15 @@ function saveCampaignWavesFromModal(clear = false) {
   }
   const envelopeFrom = String($("#dateFrom")?.value || "").trim();
   const envelopeTo = String($("#dateTo")?.value || "").trim();
-  const draft = readCampaignWavesDraftFromDom();
+  const rows = readCampaignWaveRowsFromDom();
+  if (!rows.length || rows.some((row) => !row.from || !row.to)) {
+    showCampaignWavesError("Užpildykite visų bangų datas.");
+    return;
+  }
+  const draft = rows.map((row) => normalizeBillingPeriod(row)).filter(Boolean);
   const error = validateBillingPeriodsDraft(draft, envelopeFrom, envelopeTo);
   if (error) {
-    showToast(error);
+    showCampaignWavesError(error);
     return;
   }
   const isFullEnvelope =
@@ -5333,7 +6574,7 @@ function showToast(message, extra) {
   }
   const warn =
     options.tone === "warn" ||
-    /^(Nepavyko|Trūksta|Palikite|Pirmiausia|Įrašykite|Pasirinkite|Užpildykite|Nėra |Data |„Nuo“|Orderis nerastas|Kampanijos nuoroda|Nurodykite)/i.test(title);
+    /^(Nepavyko|Trūksta|Palikite|Pirmiausia|Įrašykite|Pasirinkite|Užpildykite|Nėra |Data |Datos |Bangos |Banga |Šiame |„Nuo“|Orderis nerastas|Kampanijos nuoroda|Nurodykite)/i.test(title);
   const titleEl = toast.querySelector(".toast-title");
   const detailEl = toast.querySelector(".toast-detail");
   if (titleEl) titleEl.textContent = title;
@@ -5585,12 +6826,12 @@ function bindEvents() {
   $("#orderQuickDelete").addEventListener("click", () => {
     const order = activeOrder();
     if (!order) return;
-    if (!window.confirm(`Ištrinti test orderį U-${order.id}?`)) return;
+    if (!window.confirm(`Ištrinti užsakymą U-${order.id}?`)) return;
     savedOrders = savedOrders.filter((item) => String(item.id) !== String(order.id));
     localStorage.setItem("pikselMockOrders", JSON.stringify(savedOrders));
     closeQuickOrderModal();
     renderOrders();
-    showToast("Test orderis ištrintas");
+    showToast("Užsakymas ištrintas");
   });
   $("#orderQuickExcel").addEventListener("click", async () => {
     try {
@@ -5823,12 +7064,63 @@ function bindEvents() {
   $("#campaignPublishButton").addEventListener("click", handleCampaignPrimaryAction);
   $("#publishWideButton").addEventListener("click", publishActiveOrder);
 
-  $("#cityFilters").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-city]");
-    if (!button) return;
-    state.city = button.dataset.city;
-    renderCityFilters();
-    renderScreens();
+  $("#screenFilter")?.addEventListener("click", (event) => {
+    if (publicCampaignState.locked) return;
+    if (event.target.closest("#screenFilterButton")) {
+      if (screenFilterDraft) closeScreenFilterMenu();
+      else openScreenFilterMenu();
+      renderScreenFilterChrome();
+      return;
+    }
+    if (!screenFilterDraft && !event.target.closest("[data-filter-remove], [data-filter-reset]")) return;
+    const kindButton = event.target.closest("[data-filter-kind]");
+    if (kindButton && screenFilterDraft) {
+      commitScreenFilter({ kind: kindButton.dataset.filterKind, cities: [] });
+      return;
+    }
+    const cityButton = event.target.closest("[data-filter-city]");
+    if (cityButton && screenFilterDraft) {
+      const name = cityButton.dataset.filterCity;
+      const picked = new Set(state.screenFilter.kind === "cities" ? state.screenFilter.cities : []);
+      if (picked.has(name)) picked.delete(name);
+      else picked.add(name);
+      const cities = screenFilterCityOrder().filter((city) => picked.has(city));
+      commitScreenFilter(cities.length ? { kind: "cities", cities } : emptyScreenFilter());
+      return;
+    }
+    if (event.target.closest("[data-filter-clear]") && screenFilterDraft) {
+      commitScreenFilter(emptyScreenFilter());
+      return;
+    }
+    const remove = event.target.closest("[data-filter-remove]");
+    if (remove) {
+      const key = remove.dataset.filterRemove;
+      if (key === "new") state.screenFilter = emptyScreenFilter();
+      else {
+        const cities = state.screenFilter.cities.filter((city) => city !== key);
+        state.screenFilter = cities.length ? { kind: "cities", cities } : emptyScreenFilter();
+      }
+      if (screenFilterDraft) screenFilterDraft = cloneScreenFilter(state.screenFilter);
+      renderScreens();
+      return;
+    }
+    if (event.target.closest("[data-filter-reset]")) {
+      resetListFilter();
+      renderScreens();
+    }
+  });
+  document.addEventListener("pointerdown", (event) => {
+    const root = $("#screenFilter");
+    const menu = $("#screenFilterMenu");
+    if (!root || !menu || menu.hidden) return;
+    if (root.contains(event.target)) return;
+    closeScreenFilterMenu();
+    renderScreenFilterChrome();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || $("#screenFilterMenu")?.hidden) return;
+    closeScreenFilterMenu();
+    renderScreenFilterChrome();
   });
 
   $("#packageFilters")?.addEventListener("click", (event) => {
@@ -5843,17 +7135,11 @@ function bindEvents() {
     completeCityPackage(button.dataset.completePackage);
   });
 
-  document.querySelectorAll("[data-calc-mode]").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (publicCampaignState.locked || publicCampaignState.active) return;
-      setCalculatorMode(button.dataset.calcMode);
-    });
-  });
-
   $("#searchInput").addEventListener("input", (event) => {
     state.search = event.target.value;
     renderScreens();
   });
+  window.addEventListener("resize", syncScreensColheadOffset);
 
   $("#screensTableBody").addEventListener("click", (event) => {
     const periodBtn = event.target.closest("[data-screen-period]");
@@ -5863,18 +7149,28 @@ function bindEvents() {
       openScreenPeriodModal(periodBtn.dataset.screenPeriod);
       return;
     }
-    const openTarget = event.target.closest("[data-open-screen]");
-    if (!openTarget) return;
-    if (event.target.closest("[data-screen-period]")) return;
+    const infoButton = event.target.closest(".screen-info-btn");
+    if (!infoButton) return;
     event.preventDefault();
-    openScreenDetailModal(openTarget.dataset.openScreen);
+    event.stopPropagation();
+    openScreenDetailModal(infoButton.dataset.openScreen);
   });
   $("#screensTableBody").addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
-    const openTarget = event.target.closest("[data-open-screen]");
-    if (!openTarget || event.target.closest(".switch")) return;
+    const infoButton = event.target.closest(".screen-info-btn");
+    if (!infoButton) return;
     event.preventDefault();
-    openScreenDetailModal(openTarget.dataset.openScreen);
+    openScreenDetailModal(infoButton.dataset.openScreen);
+  });
+  $("#screensTableBody").addEventListener("click", (event) => {
+    if (publicCampaignState.locked) return;
+    if (event.target.closest(".screen-info-btn, [data-screen-period], [data-complete-package], .city-package-offer, .city-screen-head, .screen-pick")) return;
+    const row = event.target.closest("tr");
+    if (!row || !$("#screensTableBody").contains(row)) return;
+    const input = row.querySelector("input[data-screen-id]");
+    if (!input || input.disabled) return;
+    input.checked = !input.checked;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
   });
   $("#screenDetailClose")?.addEventListener("click", closeScreenDetailModal);
   document.addEventListener("click", (event) => {
@@ -5883,6 +7179,28 @@ function bindEvents() {
     if (event.target.closest(".screen-detail-card")) return;
     if (event.target.closest("[data-open-screen]")) return;
     closeScreenDetailModal();
+  });
+
+  $("#screensTableBody").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-complete-package]");
+    if (button && !publicCampaignState.locked) {
+      event.preventDefault();
+      event.stopPropagation();
+      completeCityPackage(button.dataset.completePackage);
+      return;
+    }
+    if (event.target.closest(".city-package-offer")) return;
+    const head = event.target.closest(".city-screen-head");
+    if (!head || !$("#screensTableBody").contains(head)) return;
+    scrollToCityList(head);
+  });
+  $("#screensTableBody").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    if (event.target.closest("[data-complete-package]")) return;
+    const head = event.target.closest(".city-screen-head");
+    if (!head) return;
+    event.preventDefault();
+    scrollToCityList(head);
   });
 
   $("#screensTableBody").addEventListener("change", (event) => {
@@ -5895,14 +7213,7 @@ function bindEvents() {
       screen.customFrom = "";
       screen.customTo = "";
     }
-    const row = event.target.closest("tr");
-    if (row) {
-      row.classList.toggle("selected", screen.selected);
-      row.classList.remove("just-changed");
-      void row.offsetWidth;
-      row.classList.add("just-changed");
-      window.setTimeout(() => row.classList.remove("just-changed"), 400);
-    }
+    lastChangedScreenId = screen.selected ? screen.id : null;
     renderScreens();
   });
 
@@ -5936,11 +7247,11 @@ function bindEvents() {
   $("#campaignWavesClear")?.addEventListener("click", () => saveCampaignWavesFromModal(true));
   $("#campaignWavesSave")?.addEventListener("click", () => saveCampaignWavesFromModal(false));
   $("#campaignWavesAdd")?.addEventListener("click", () => {
-    const draft = readCampaignWavesDraftFromDom();
     const envelopeFrom = String($("#dateFrom")?.value || "").trim();
     const envelopeTo = String($("#dateTo")?.value || "").trim();
-    draft.push(createEmptyWave(envelopeFrom, envelopeTo));
-    renderCampaignWavesDraft(draft);
+    const suggestion = suggestAddedWave(readCampaignWaveRowsFromDom(), envelopeFrom, envelopeTo);
+    renderCampaignWavesDraft([...suggestion.rows, suggestion.wave]);
+    if (suggestion.note) showCampaignWavesError(suggestion.note);
   });
   $("#campaignWavesModal")?.addEventListener("click", (event) => {
     if (event.target.id === "campaignWavesModal") closeCampaignWavesModal();
@@ -5978,7 +7289,7 @@ function bindEvents() {
   let presetClickTimer = null;
   $("#presetButtons").addEventListener("click", (event) => {
     const button = event.target.closest("[data-preset]");
-    if (!button || publicCampaignState.locked) return;
+    if (!button || publicCampaignState.locked || barterLayoutBlocked) return;
     const preset = button.dataset.preset;
     if (preset === "medi" || preset === "min") {
       if (presetClickTimer) window.clearTimeout(presetClickTimer);
@@ -5998,7 +7309,7 @@ function bindEvents() {
   });
   $("#presetButtons").addEventListener("dblclick", (event) => {
     const button = event.target.closest('[data-preset="medi"], [data-preset="min"]');
-    if (!button || publicCampaignState.locked) return;
+    if (!button || publicCampaignState.locked || barterLayoutBlocked) return;
     event.preventDefault();
     if (presetClickTimer) {
       window.clearTimeout(presetClickTimer);
@@ -6008,7 +7319,7 @@ function bindEvents() {
   });
 
   $("#scheduleGrid").addEventListener("click", (event) => {
-    if (publicCampaignState.locked) return;
+    if (publicCampaignState.locked || barterLayoutBlocked) return;
 
     const dayAxis = event.target.closest("[data-toggle-day]");
     if (dayAxis) {
@@ -6046,51 +7357,24 @@ function bindEvents() {
     });
   });
 
-  $("#resetButton").addEventListener("click", () => {
-    if (publicCampaignState.active) return;
-    if (internalPlanEditState.orderId) {
-      const orderId = internalPlanEditState.orderId;
-      exitInternalPlanEditMode();
-      activeOrderId = orderId;
-      renderOrderDetail();
-      showView("campaign");
-    }
-  });
-
   $("#createOrderButton").addEventListener("click", async () => {
-    if (publicCampaignState.active) return updatePublicCampaign();
-    if (internalPlanEditState.orderId) return saveInternalPlanChanges();
-    const selectedCount = selectedModeScreens().length;
-    if (!selectedCount) return showToast("Pirmiausia pasirinkite bent vieną ekraną");
-
-    if (testOrderDraft.active) {
+    if (testOrderDraft.active || getTestOrderIdFromUrl()) {
+      await saveOpenedTestOrderFromButton();
+      return;
+    }
+    if (publicCampaignState.active) {
       setCreateOrderButtonBusy(true);
       try {
-        const plan = buildExcelPlan();
-        const hubId = getTestOrderIdFromUrl() || `test-${testOrderDraft.id || Date.now()}`;
-        upsertHubTestOrderFromPlan(plan, {
-          id: hubId,
-          client: testOrderDraft.client,
-          agency: testOrderDraft.agency,
-        });
-        testOrderDraft.active = false;
-        testOrderDraft.client = "";
-        testOrderDraft.agency = "";
-        testOrderDraft.id = "";
-        if (isOpenedFromHub()) {
-          finishHubOpenedSave();
-          return;
-        }
-        showToast("Test orderis išsaugotas (ne live)");
-        window.location.href = `/test-orders?open=${encodeURIComponent(hubId)}`;
-        return;
-      } catch (error) {
-        showToast(error instanceof Error ? error.message : "Nepavyko išsaugoti test orderio");
+        const ok = await flushPublicCampaignFromButton();
+        if (ok) showToast("Išsaugota");
       } finally {
         setCreateOrderButtonBusy(false);
       }
       return;
     }
+    if (internalPlanEditState.orderId) return saveInternalPlanChanges();
+    const selectedCount = selectedModeScreens().length;
+    if (!selectedCount) return showToast("Pirmiausia pasirinkite bent vieną ekraną");
 
     openCreateCampaignModal("finish");
   });
@@ -6099,6 +7383,11 @@ function bindEvents() {
   $("#cancelCampaignCreate").addEventListener("click", closeCreateCampaignModal);
   $("#createCampaignModal").addEventListener("click", (event) => {
     if (event.target === event.currentTarget) closeCreateCampaignModal();
+  });
+  $("#orderPlanTabs")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-order-plan]");
+    if (!button) return;
+    setOrderPlanSelection(button.dataset.orderPlan);
   });
   $("#buyerKindAgency")?.addEventListener("change", () => syncBuyerKindFields(""));
   $("#buyerKindClient")?.addEventListener("change", () => syncBuyerKindFields(""));
@@ -6116,9 +7405,12 @@ function bindEvents() {
 
     if (createModalMode === "start") {
       closeCreateCampaignModal();
-      beginTestOrderDraft({ client, agency, id });
+      beginTestOrderDraft({ client, agency, id, plan: readSelectedOrderPlan() });
       return;
     }
+
+    const chosenPlan = readSelectedOrderPlan();
+    if (chosenPlan !== state.mode) setCalculatorMode(chosenPlan);
 
     const button = $("#confirmCampaignCreate");
     button.disabled = true;
@@ -6132,13 +7424,13 @@ function bindEvents() {
       closeCreateCampaignModal();
       showToast(order.publicUrl
         ? `U-${order.id} · mock: ${order.publicUrl}`
-        : `Test orderis U-${order.id} išsaugotas`);
+        : `Užsakymas U-${order.id} išsaugotas`);
       window.location.href = `/test-orders?open=${encodeURIComponent(hubId)}`;
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Nepavyko išsaugoti test orderio");
+      showToast(error instanceof Error ? error.message : "Nepavyko išsaugoti užsakymo");
     } finally {
       button.disabled = false;
-      button.textContent = "Išsaugoti į test orderius";
+      button.textContent = "Išsaugoti užsakymą";
     }
   });
 
@@ -6155,15 +7447,26 @@ function bindEvents() {
 window.PikselCalculator = { buildExcelPlan, buildExcelPlanForExport };
 
 async function initializeApplication() {
+  startModeIconScreen();
   const publicTokenAtBoot = getPublicCampaignTokenFromLocation();
   const earlyTestId = getTestOrderIdFromUrl();
   const earlyTestOrder =
     !publicTokenAtBoot && !getLiveOrderIdFromUrl()
       ? findHubTestOrder(earlyTestId)
       : null;
+  // Lentelė piešiama iš karto. Debesies sąrašas neturi jos laikyti tuščios.
+  void pullCalculatorOrdersFromCloud().then(() => {
+    if (openedOrderTouched || publicCampaignState.active || publicTokenAtBoot || getLiveOrderIdFromUrl() || !earlyTestId) return;
+    const fresh = findHubTestOrder(earlyTestId);
+    if (!fresh) return;
+    if (earlyTestOrder && orderCloudStamp(fresh) <= orderCloudStamp(earlyTestOrder)) return;
+    void resumeHubTestOrder(fresh);
+  });
   applyHeadingActionsChrome();
   setDefaultDates();
-  if (earlyTestOrder) {
+  if (orderIsBarter(earlyTestOrder)) {
+    barterLayoutBlocked = true;
+  } else if (earlyTestOrder) {
     applyOrderSnapshotToCalculator(earlyTestOrder);
   }
   initializeClipDurationSelect();
@@ -6171,9 +7474,9 @@ async function initializeApplication() {
   syncCalculatorModeUI();
   renderCityFilters();
   bindEvents();
-  if (earlyTestOrder) {
+  if (earlyTestOrder && !orderIsBarter(earlyTestOrder)) {
     if (!showShareLinkForOrder(earlyTestOrder)) ensureShareLinkForCurrentPlan();
-  } else if (!publicTokenAtBoot && !getLiveOrderIdFromUrl()) {
+  } else if (!earlyTestOrder && !publicTokenAtBoot && !getLiveOrderIdFromUrl()) {
     applyPreset("medi");
     state.viaductGrid = fullGrid();
     ensureAllViaductsSelected();
@@ -6184,15 +7487,18 @@ async function initializeApplication() {
   const skipRemoteCatalog = Boolean(
     getTestOrderIdFromUrl() || getLiveOrderIdFromUrl() || isOpenedFromHub()
   );
-  const refreshCatalog = skipRemoteCatalog
-    ? Promise.resolve()
-    : Promise.allSettled([
-        hydrateScreensFromSupabase(),
-        hydrateScreensFromPikselSite(),
-      ]).then(() => {
-        renderCityFilters();
-        renderScreens();
-      });
+  const refreshCatalog = (async () => {
+    const jobs = [hydrateScreensFromPlayCatalog()];
+    if (!skipRemoteCatalog) {
+      jobs.push(hydrateScreensFromSupabase(), hydrateScreensFromPikselSite());
+    }
+    await Promise.allSettled(jobs);
+    await hydrateScreenCoordinates();
+    refreshOpenScreenDetailMapLink();
+    renderCityFilters();
+    renderScreens();
+    if (publicCampaignState.active && !openedOrderTouched && !publicSaveInFlight) initializePublicAutosave();
+  })();
 
   const embed = isEmbedPreview();
   if (embed) enterEmbedPreviewMode();
@@ -6236,16 +7542,24 @@ async function initializeApplication() {
       void refreshCatalog;
       return;
     }
-    if (!embed) {
-      beginTestOrderDraft({
-        client: "Naujas testas",
-        agency: "—",
-        id: hubTestId.replace(/^test-/, ""),
-      });
-    }
     showView("calculator");
     if (embed) enterEmbedPreviewMode();
     void refreshCatalog;
+    if (!embed) {
+      void fetchCloudOrderById(hubTestId).then((remote) => {
+        if (openedOrderTouched) return;
+        if (remote) {
+          rememberHubOrder(remote);
+          void resumeHubTestOrder(remote);
+          return;
+        }
+        beginTestOrderDraft({
+          client: "Naujas testas",
+          agency: "—",
+          id: hubTestId.replace(/^test-/, ""),
+        });
+      });
+    }
     return;
   }
 
@@ -6279,10 +7593,18 @@ async function initializeApplication() {
 
   }
   window.setTimeout(syncExistingPublishedOrders, 600);
+  startModeIconScreen();
   void refreshCatalog;
 }
 
 initializeApplication();
+
+window.setInterval(() => {
+  void pullOpenHubOrderFromCloud();
+}, 3000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") void pullOpenHubOrderFromCloud();
+});
 
 window.setInterval(() => {
   renderPlayerClock();

@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Play — Kampanijos</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #f9fafb;
+      color: #111827;
+    }
+    a { color: inherit; text-decoration: none; }
+    button { font: inherit; }
+    .site-header {
+      background: #fff;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    .site-header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+    .logo { height: 48px; width: auto; }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+    }
+    .email { color: #6b7280; margin-right: 8px; }
+    .link-amber { color: #b45309; margin-right: 8px; }
+    .link-amber:hover { text-decoration: underline; }
+    .link-muted { color: #4b5563; margin-right: 8px; }
+    .link-muted:hover { color: #111827; text-decoration: underline; }
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: #6b7280;
+      cursor: pointer;
+    }
+    .icon-btn:hover { background: #f3f4f6; color: #374151; }
+    .icon-btn.dark {
+      background: #111827;
+      color: #fff;
+    }
+    .icon-btn.dark:hover { background: #1f2937; color: #fff; }
+    main {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 24px 16px 48px;
+    }
+    .crumb {
+      margin-bottom: 12px;
+      padding: 8px 12px;
+      border: 1px dashed #d1d5db;
+      border-radius: 8px;
+      background: #f9fafb;
+      font-size: 14px;
+    }
+    .crumb .k {
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #9ca3af;
+    }
+    .crumb strong { font-weight: 600; }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-bottom: 16px;
+      padding-left: 12px;
+    }
+    .tabs button {
+      padding: 6px 0;
+      border: 0;
+      background: none;
+      font-size: 14px;
+      color: #9ca3af;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .tabs button.active { color: #111827; font-weight: 700; }
+    .filters {
+      margin-bottom: 16px;
+      padding: 12px;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      background: #fff;
+    }
+    .view-toggle {
+      display: inline-flex;
+      padding: 4px;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      background: #f9fafb;
+    }
+    .view-toggle button {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border: 0;
+      border-radius: 8px;
+      background: none;
+      color: #4b5563;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .view-toggle button.active {
+      background: #111827;
+      color: #fff;
+    }
+    .filters-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+      align-items: flex-end;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid #f3f4f6;
+    }
+    .flt-label {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 12px;
+      font-weight: 500;
+      color: #6b7280;
+    }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pills button {
+      border: 0;
+      background: none;
+      padding: 0;
+      font-size: 14px;
+      color: #9ca3af;
+      cursor: pointer;
+    }
+    .pills button.active { color: #111827; font-weight: 700; }
+    .extra {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #f3f4f6;
+      font-size: 14px;
+      color: #4b5563;
+    }
+    .card {
+      overflow: hidden;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      background: #fff;
+      box-shadow: 0 1px 2px rgba(0,0,0,.04);
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    .toolbar h2 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+    }
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .search {
+      position: relative;
+      width: 260px;
+    }
+    .search svg {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      width: 16px;
+      height: 16px;
+      transform: translateY(-50%);
+      color: #2563eb;
+    }
+    .search input {
+      width: 100%;
+      height: 40px;
+      padding: 0 12px 0 36px;
+      border: 1px solid rgba(209,213,219,.8);
+      border-radius: 8px;
+      background: #f9fafb;
+      font-size: 14px;
+    }
+    .search input:focus {
+      outline: none;
+      border-color: #60a5fa;
+      box-shadow: 0 0 0 3px rgba(59,130,246,.15);
+      background: #fff;
+    }
+    .excel {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      background: #fff;
+      color: #374151;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .count { font-size: 14px; color: #6b7280; }
+    .table-wrap { overflow: auto; max-height: min(70vh, 720px); }
+    table { width: 100%; min-width: 1100px; border-collapse: collapse; }
+    thead { background: #f9fafb; }
+    th {
+      padding: 12px 16px;
+      text-align: left;
+      font-size: 12px;
+      font-weight: 500;
+      color: #6b7280;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      white-space: nowrap;
+      border-bottom: 1px solid #e5e7eb;
+    }
+    td {
+      padding: 12px 16px;
+      font-size: 14px;
+      color: #4b5563;
+      border-bottom: 1px solid #e5e7eb;
+      white-space: nowrap;
+    }
+    td.client { font-weight: 500; color: #111827; }
+    td.price { font-weight: 500; color: #111827; font-variant-numeric: tabular-nums; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover { background: #eff6ff; }
+    tbody tr.sel { background: #eff6ff; }
+    .pill {
+      display: inline-flex;
+      padding: 4px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .ok { background: #dcfce7; color: #166534; }
+    .wait { background: #fef3c7; color: #92400e; }
+    .bad { background: #fee2e2; color: #991b1b; }
+    .spec {
+      display: inline-flex;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: #fff7ed;
+      color: #c2410c;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .04em;
+      vertical-align: middle;
+    }
+    .muted { color: #9ca3af; }
+    .inv {
+      display: inline-flex;
+      width: 28px;
+      height: 28px;
+      align-items: center;
+      justify-content: center;
+      color: #d1d5db;
+    }
+    .inv.on { color: #111827; }
+
+    .scrim {
+      display: none;
+      position: fixed;
+      inset: 81px 0 0 0;
+      z-index: 40;
+      background: rgba(17, 24, 39, 0.08);
+    }
+    .scrim.on { display: block; }
+    .drawer {
+      display: none;
+      position: fixed;
+      top: 96px;
+      right: 16px;
+      bottom: 16px;
+      z-index: 50;
+      width: min(420px, calc(100vw - 32px));
+      flex-direction: column;
+      overflow: auto;
+      padding: 18px 18px 16px;
+      border-radius: 16px;
+      background: #fff;
+      box-shadow: 0 18px 50px rgba(17, 24, 39, 0.18);
+    }
+    .drawer.on { display: flex; }
+    .d-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .d-head h2 { margin: 0; font-size: 18px; flex: 1; font-weight: 700; }
+    .plan {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      background: #fff;
+      font-size: 12px;
+      color: #4b5563;
+      cursor: pointer;
+    }
+    .x {
+      width: 32px;
+      height: 32px;
+      border: 0;
+      border-radius: 8px;
+      background: none;
+      color: #9ca3af;
+      font-size: 22px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .hero {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .thumb {
+      width: 48px;
+      height: 48px;
+      border-radius: 10px;
+      background: #111827;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .hero h3 { margin: 0; font-size: 16px; }
+    .hero p { margin: 3px 0 0; font-size: 13px; color: #6b7280; }
+    .badge {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .badge.live { background: #ecfdf5; color: #047857; }
+    .badge.ok { background: #ecfdf5; color: #047857; }
+    .badge.wait { background: #fffbeb; color: #b45309; }
+    .badge i {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .meta {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid #f3f4f6;
+    }
+    .meta span { display: block; font-size: 11px; color: #9ca3af; margin-bottom: 4px; }
+    .meta b { font-size: 13px; font-weight: 600; }
+    .block { margin-bottom: 16px; }
+    .block h4 {
+      margin: 0 0 8px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .clips {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .clip {
+      min-height: 72px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .clip.ok { background: #ecfdf5; color: #047857; }
+    .clip.miss { background: #f3f4f6; color: #9ca3af; border: 1px dashed #d1d5db; }
+    .toggles {
+      display: flex;
+      padding: 4px;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      background: #f9fafb;
+    }
+    .toggles button {
+      flex: 1;
+      border: 0;
+      background: none;
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      color: #6b7280;
+      cursor: pointer;
+    }
+    .toggles .on-no { background: #fffbeb; color: #92400e; }
+    .toggles .on-yes { background: #ecfdf5; color: #065f46; }
+    .toggles .live { background: #059669; color: #fff; }
+    .d-foot {
+      display: flex;
+      gap: 8px;
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid #f3f4f6;
+    }
+    .d-foot button {
+      flex: 1;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .edit { border: 1px solid #e5e7eb; background: #fff; }
+    .del { border: 1px solid #fecaca; background: #fff; color: #b91c1c; }
+    @media (max-width: 800px) {
+      .search { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <img class="logo" src="/Piksel-Logotipas-juodas-RGB.jpg?v=2" alt="Piksel" />
+      <div class="header-right">
+        <span class="email">renatas@piksel.lt</span>
+        <a class="link-amber" href="/test-orders">Test orderiai</a>
+        <a class="link-muted" href="/monitoring">Stebėjimas</a>
+        <a class="link-muted" href="/devices">Devices</a>
+        <a class="link-muted" href="/media">Media</a>
+        <button class="icon-btn" type="button" aria-label="Tema">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.36 6.36-.7-.7M6.34 6.34l-.7-.7m12.72 0-.7.7M6.34 17.66l-.7.7M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+        </button>
+        <button class="icon-btn dark" type="button" aria-label="Pridėti užsakymą">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="14" height="14" rx="2"/><path d="M16 2v4M8 2v4M3 10h14"/></svg>
+        </button>
+        <button class="icon-btn" type="button" aria-label="Atsijungti">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <nav class="crumb"><span class="k">Skiltis</span> <strong>Užsakymai</strong></nav>
+    <nav class="tabs">
+      <button class="active" type="button">Užsakymai</button>
+      <button type="button">Ekranų pajamos</button>
+      <button type="button">Partneriai</button>
+      <button type="button">Agentūros</button>
+      <button type="button">Naujausi</button>
+      <button type="button">Analizė</button>
+      <button type="button">Sąskaitos</button>
+      <button type="button">Bankas</button>
+    </nav>
+
+    <section class="filters">
+      <div class="view-toggle">
+        <button class="active" type="button">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 6h14M3 12h14M3 18h14"/></svg>
+          Sąrašas
+        </button>
+        <button type="button">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="14" height="14" rx="2"/><path d="M16 2v4M8 2v4M3 10h14"/></svg>
+          Kalendorius
+        </button>
+      </div>
+      <div class="filters-row">
+        <div>
+          <span class="flt-label">STATUSAS</span>
+          <div class="pills">
+            <button class="active" type="button">Visi</button>
+            <button type="button">Patvirtinta</button>
+            <button type="button">Nepatvirtinta</button>
+            <button type="button">Live</button>
+          </div>
+        </div>
+        <div>
+          <span class="flt-label">MĖNUO</span>
+          <div class="pills">
+            <button type="button">‹</button>
+            <button class="active" type="button">Visi</button>
+            <button type="button">Rugsėjis</button>
+            <button type="button">Rugpjūtis</button>
+            <button type="button">Spalis</button>
+            <button type="button">›</button>
+          </div>
+        </div>
+        <div>
+          <span class="flt-label">METAI</span>
+          <div class="pills">
+            <button type="button">2027</button>
+            <button class="active" type="button">2026</button>
+            <button type="button">2025</button>
+            <button type="button">2024</button>
+          </div>
+        </div>
+      </div>
+      <div class="extra">▾ Papildomi filtrai</div>
+    </section>
+
+    <section class="card">
+      <div class="toolbar">
+        <h2>Kampanijos</h2>
+        <div class="toolbar-actions">
+          <div class="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3-3"/></svg>
+            <input type="search" placeholder="Ieškoti pagal klientą, agentūrą..." />
+          </div>
+          <button class="excel" type="button">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
+            Excel
+          </button>
+          <span class="count">1570 užsakymų</span>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Klientas</th>
+              <th>Agentūra</th>
+              <th>Užsakymo Nr.</th>
+              <th>Statusas</th>
+              <th>Data nuo</th>
+              <th>Data iki</th>
+              <th>Media</th>
+              <th>Ekranuose</th>
+              <th>Kaina</th>
+              <th>Išrašyta</th>
+              <th>Išsiųsta</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div class="overlay" id="overlay">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h2 id="m-client"></h2>
+          <p class="modal-sub" id="m-sub"></p>
+        </div>
+        <div class="modal-actions">
+          <button class="chip" type="button">Planas</button>
+          <button class="chip" type="button">Klipai</button>
+          <button class="close" type="button" id="close">×</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="grid-2">
+          <div>
+            <label class="field">Pavadinimas</label>
+            <input class="field" id="m-name" />
+          </div>
+          <div>
+            <label class="field">Statusas</label>
+            <div class="status-toggle">
+              <button type="button" id="st-no">Nepatvirtinta</button>
+              <button type="button" id="st-yes">Patvirtinta</button>
+            </div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label class="field">Transliacijų laikotarpis</label>
+            <input class="field" id="m-period" readonly />
+          </div>
+          <div>
+            <label class="field">Kaina</label>
+            <input class="field" id="m-price" readonly />
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn" type="button" id="close2">Uždaryti</button>
+          <button class="btn primary" type="button" id="save">Išsaugoti</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DOC = '<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 3h6l4 4v12a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z"/><path d="M13 3v4h4"/></svg>';
+    const PLANE = '<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 3L3 10.5l7 1.5L21 3zm0 0L10 19l1.5-7L21 3z"/></svg>';
+
+    const ROWS = [
+      { client: "Given", agency: "Media House", nr: "5590", approved: false, from: "2026-11-18", to: "2026-11-22", media: "", screens: "", price: "1 456,86 €", issued: false, sent: false },
+      { client: "SFR", agency: "Dentsu", nr: "5580", approved: true, from: "2026-10-01", to: "2026-10-31", media: "no", screens: "no", price: "882,58 €", issued: false, sent: false },
+      { client: "Luminor", agency: "BPM", nr: "5596", approved: true, from: "2026-10-23", to: "2026-10-16", media: "no", screens: "no", price: "9 044,22 €", issued: false, sent: false },
+      { client: "Planavimas", agency: "Inspired", nr: "3220", approved: false, from: "2026-10-05", to: "2026-10-18", media: "", screens: "", price: "1 020,86 €", issued: false, sent: false },
+      { client: "OBI+je VK", agency: "Open", nr: "5594", approved: true, from: "2026-10-18", to: "2026-09-23", media: "yes", screens: "yes", price: "750,41 €", issued: false, sent: false },
+      { client: "Draugas vasara 2026", agency: "OMD", nr: "4105", approved: false, from: "2026-10-08", to: "2026-10-25", media: "", screens: "", price: "4 652,16 €", issued: false, sent: false },
+      { client: "Vorohka SMAlday x Pikoul naminas", agency: "—", nr: "5592", approved: false, from: "2026-10-28", to: "2026-10-02", media: "", screens: "", price: "1 312,10 €", issued: false, sent: false },
+      { client: "Elasien-exclusive-page-inline", agency: "MED", nr: "5270", approved: true, from: "2026-06-01", to: "2027-08-31", media: "yes", screens: "yes", price: "21 166,50 €", issued: false, sent: false },
+      { client: "Setukai - Augalų išpirtinimas", agency: "Arena Media", nr: "5535", approved: false, from: "2026-10-21", to: "2026-10-04", media: "", screens: "", price: "201,66 €", issued: false, sent: false },
+      { client: "Topo Centras Halloween", agency: "Open", nr: "5580", approved: false, from: "2026-11-30", to: "2026-10-26", media: "", screens: "", price: "10 744,84 €", issued: false, sent: false, spec: true },
+      { client: "Topo Centras Black Friday", agency: "Open", nr: "5592", approved: false, from: "2026-11-16", to: "2026-11-28", media: "", screens: "", price: "6 363,92 €", issued: false, sent: false, spec: true },
+      { client: "Katryna 08 21-10 04", agency: "Open", nr: "5464", approved: true, from: "2026-08-21", to: "2026-10-04", media: "yes", screens: "yes", price: "1 076,84 €", issued: false, sent: false }
+    ];
+
+    function badge(kind) {
+      if (kind === "yes") return '<span class="pill ok">Taip</span>';
+      if (kind === "no") return '<span class="pill bad">Ne</span>';
+      return '<span class="muted">—</span>';
+    }
+
+    const tbody = document.getElementById("rows");
+    ROWS.forEach((r) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td class="client">${r.client}${r.spec ? '<span class="spec">SPEC</span>' : ""}</td>
+        <td>${r.agency}</td>
+        <td>${r.nr}</td>
+        <td>${r.approved ? '<span class="pill ok">Patvirtinta</span>' : '<span class="pill wait">Nepatvirtinta</span>'}</td>
+        <td>${r.from}</td>
+        <td>${r.to}</td>
+        <td>${badge(r.media)}</td>
+        <td>${badge(r.screens)}</td>
+        <td class="price">${r.price}</td>
+        <td><span class="inv${r.issued ? " on" : ""}">${DOC}</span></td>
+        <td><span class="inv${r.sent ? " on" : ""}">${PLANE}</span></td>
+      `;
+      tr.addEventListener("click", () => openModal(r));
+      tbody.appendChild(tr);
+    });
+
+    const overlay = document.getElementById("overlay");
+    function openModal(r) {
+      document.getElementById("m-client").textContent = r.client;
+      document.getElementById("m-sub").textContent = `${r.agency} | ${r.nr}`;
+      document.getElementById("m-name").value = r.client;
+      document.getElementById("m-period").value = `${r.from} – ${r.to}`;
+      document.getElementById("m-price").value = r.price;
+      document.getElementById("st-no").className = r.approved ? "" : "on-no";
+      document.getElementById("st-yes").className = r.approved ? "on-yes" : "";
+      overlay.classList.add("open");
+    }
+    function closeModal() { overlay.classList.remove("open"); }
+    document.getElementById("close").onclick = closeModal;
+    document.getElementById("close2").onclick = closeModal;
+    document.getElementById("save").onclick = closeModal;
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) closeModal(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+  </script>
+</body>
+</html>

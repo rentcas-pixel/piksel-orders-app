@@ -9,6 +9,7 @@ import {
   XMarkIcon,
 } from '@heroicons/react/24/outline';
 import { PocketBaseService } from '@/lib/pocketbase';
+import { resolveOrderClipScreens } from '@/lib/order-clips';
 import {
   buildMediaBriefHtml,
   buildMediaBriefText,
@@ -19,20 +20,37 @@ import {
   type RequiredResolution,
 } from '@/lib/media-resolution-check';
 import { modalBtnPrimary, modalBtnSecondary } from '@/lib/portal-ui';
+import type { Order } from '@/types';
 
 interface OrderMediaCheckModalProps {
   isOpen: boolean;
   orderId: string;
   screenIds: string[];
+  /** Kai perduotas, rezoliucijos imamos iš play plano ir katalogo, ne tik iš PocketBase. */
+  order?: Order | null;
   mediaReceived: boolean;
   onClose: () => void;
   onMarkMediaReceived?: () => void | Promise<void>;
+}
+
+function mediaCheckLoadKey(
+  order: Order | null | undefined,
+  orderId: string,
+  screenIds: string[]
+): string {
+  const rows = order?.details?.plan?.screenRows || [];
+  const ids = (order?.screens || screenIds).join(',');
+  const rowKey = rows
+    .map((row) => `${row.catalogId || ''}:${row.name}:${row.resolution || ''}`)
+    .join('|');
+  return `${order?.id || orderId}~${ids}~${rowKey}`;
 }
 
 export function OrderMediaCheckModal({
   isOpen,
   orderId,
   screenIds,
+  order,
   mediaReceived,
   onClose,
   onMarkMediaReceived,
@@ -45,6 +63,10 @@ export function OrderMediaCheckModal({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [copiedKind, setCopiedKind] = useState<'all' | 'missing' | null>(null);
+  const screenLoadKey = useMemo(
+    () => mediaCheckLoadKey(order, orderId, screenIds),
+    [order, orderId, screenIds]
+  );
 
   useEffect(() => {
     if (!isOpen) {
@@ -61,14 +83,18 @@ export function OrderMediaCheckModal({
     const load = async () => {
       setLoadingScreens(true);
       setLoadError(null);
+      setClips([]);
       try {
-        const screens = await PocketBaseService.getScreensForMediaCheck(screenIds);
+        const knownIds = order?.screens?.length ? order.screens : screenIds;
+        const screens = order
+          ? await resolveOrderClipScreens(order)
+          : await PocketBaseService.getScreensForMediaCheck(knownIds);
         if (cancelled) return;
         const nextRequired = collectRequiredResolutions(screens);
         setRequired(nextRequired);
         if (nextRequired.length === 0) {
           setLoadError(
-            screenIds.length === 0
+            knownIds.length === 0 && screens.length === 0
               ? 'Užsakyme nėra pasirinktų ekranų.'
               : 'Nepavyko nuskaityti ekranų rezoliucijų.'
           );
@@ -84,7 +110,10 @@ export function OrderMediaCheckModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, orderId, screenIds]);
+    // screenLoadKey jau apima užsakymą ir ekranus. order objekto tapatybės nežiūrim,
+    // kad įkelti failai nedingtų, kai tėvas perpiešia tą patį užsakymą.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, screenLoadKey]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -158,7 +187,10 @@ export function OrderMediaCheckModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+      data-nested-dialog="true"
+    >
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white shadow-xl dark:bg-gray-800">
         <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4 dark:border-gray-700">
           <div>

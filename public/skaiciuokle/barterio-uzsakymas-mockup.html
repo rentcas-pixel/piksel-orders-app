@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="lt">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Piksel · Barterio užsakymas — mockup</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css?v=barter-mockup" />
+    <style>
+      body { background: #eef1f4; }
+      .mock-banner {
+        position: sticky;
+        top: 0;
+        z-index: 90;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 10px 18px;
+        background: #fff8e6;
+        border-bottom: 1px solid #f0d78a;
+        color: #7a5b00;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .mock-banner strong { font-weight: 700; }
+      .mock-page { max-width: 1280px; margin: 0 auto; padding: 28px 20px 64px; display: flex; flex-direction: column; gap: 36px; }
+      .mock-kicker { margin: 0 0 10px; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #667085; }
+      .mock-frame { background: #fff; border: 1px solid #dfe4eb; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 30px rgba(16, 24, 40, .06); }
+      .variant-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 20px; align-items: start; }
+      .variant-label { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: #344054; }
+      .variant-label span { display: block; margin-top: 2px; font-weight: 400; color: #667085; }
+      .order-card { border-radius: 8px; background: #fff; padding: 24px; box-shadow: 0 12px 32px rgba(16, 24, 40, .12); border: 1px solid #e5e7eb; font-family: Inter, sans-serif; }
+      .order-head { display: flex; align-items: center; gap: 10px; }
+      .order-head.end { justify-content: space-between; }
+      .order-card h2 { margin: 0; font-size: 18px; font-weight: 600; color: #111827; }
+      .disclose {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        color: #667085;
+        cursor: pointer;
+      }
+      .disclose:hover { background: #f3f4f6; color: #111827; }
+      .disclose svg { display: block; transition: transform .15s ease; }
+      .variant.is-open .disclose svg { transform: rotate(90deg); }
+      .barter-check input { width: 16px; height: 16px; accent-color: #111827; }
+      .barter-slot { display: none; }
+      .variant.is-open .barter-slot { display: block; margin-top: 14px; }
+      .variant.v-inline.is-open .barter-slot { display: inline-flex; margin-top: 0; }
+      .barter-check { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; color: #111827; }
+      .barter-box { border: 1px solid #d1d5db; border-radius: 8px; padding: 10px 12px; }
+      .barter-box .barter-caption { display: block; margin-bottom: 8px; font-size: 14px; font-weight: 500; color: #374151; }
+      .barter-strip { border-radius: 8px; background: #f3f4f6; padding: 10px 12px; }
+      .barter-before-actions { margin-top: 16px; padding-top: 16px; border-top: 1px solid #e5e7eb; }
+      .variant.is-open .barter-before-actions { margin-top: 16px; }
+      .order-fields { margin-top: 16px; display: flex; flex-direction: column; gap: 12px; }
+      .order-fields label, .order-fields legend { display: block; font-size: 14px; font-weight: 500; color: #374151; }
+      .order-fields input[type="text"] { margin-top: 4px; width: 100%; box-sizing: border-box; border: 1px solid #d1d5db; border-radius: 8px; padding: 8px 12px; font: inherit; font-size: 14px; color: #111827; }
+      .order-types { display: flex; gap: 16px; margin-top: 8px; font-size: 14px; font-weight: 400; color: #374151; }
+      .order-types label { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+      .order-actions { margin-top: 20px; display: flex; justify-content: flex-end; gap: 8px; }
+      .btn-secondary, .btn-primary { border-radius: 8px; padding: 8px 16px; font: inherit; font-size: 14px; font-weight: 500; cursor: default; }
+      .btn-secondary { border: 1px solid #d1d5db; background: #fff; color: #374151; }
+      .btn-primary { border: 0; background: #111827; color: #fff; }
+      @media (max-width: 900px) { .variant-grid { grid-template-columns: 1fr; } }
+      .calc-frame .summary-bar { position: static; }
+      .calc-frame .topbar { position: static; }
+      .calc-frame .setup-panel { position: static; }
+      .mock-note { margin: 10px 2px 0; font-size: 13px; color: #667085; }
+    </style>
+  </head>
+  <body>
+    <div class="mock-banner">
+      <span><strong>Mockup.</strong> Penki būdai. Šalia antraštės yra išskleidimo ženklas, ne varnelė.</span>
+    </div>
+
+    <div class="mock-page">
+      <section>
+        <p class="mock-kicker">Naujas užsakymas</p>
+        <div class="variant-grid" id="variantGrid"></div>
+        <p class="mock-note">Ženklas šalia antraštės tik išskleidžia laukelį. Barterį pažymi jau jame. Paspausk ženklą — pamatysi uždarytą būseną.</p>
+      </section>
+
+      <section>
+        <p class="mock-kicker">2. Skaičiuoklė</p>
+        <div class="mock-frame calc-frame" id="calculatorView">
+          <header class="topbar">
+            <div class="topbar-inner">
+              <div class="topbar-left">
+                <a class="brand" href="#calculator" aria-label="Piksel pradžia">
+                  <img src="./assets/piksel-logo.png" alt="Piksel" />
+                </a>
+              </div>
+              <div class="topbar-meta">
+                <span>Klientas: <strong>Pimyn Taxtas Barteris</strong></span>
+                <span class="meta-separator">•</span>
+                <span>Agentūra: <strong>Carat</strong></span>
+                <span class="meta-separator">•</span>
+                <span class="topbar-campaign-no">Kampanijos Nr.: <strong>1793425346510</strong></span>
+              </div>
+            </div>
+          </header>
+
+          <main class="page-shell app-view">
+            <section class="page-heading">
+              <div class="heading-actions">
+                <button class="button secondary" type="button">← Grįžti į orderį</button>
+                <button class="button secondary icon-button" type="button" title="Išsaugoti" aria-label="Išsaugoti">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </button>
+              </div>
+            </section>
+
+            <section class="calculator-layout">
+              <article class="panel screens-panel">
+                <div class="panel-header">
+                  <div class="screen-mode-tabs" role="tablist">
+                    <button type="button" class="screen-mode-tab active" aria-selected="true">Ekranai</button>
+                    <button type="button" class="screen-mode-tab" aria-selected="false">Viadukai</button>
+                  </div>
+                </div>
+                <div class="filters">
+                  <label class="search-box">
+                    <span aria-hidden="true">⌕</span>
+                    <input type="search" placeholder="Ieškoti ekrano ar miesto" value="" />
+                  </label>
+                  <button type="button" class="select-all">Pasirinkti visus</button>
+                  <div class="city-filters">
+                    <button type="button" class="active">Visi · 16</button>
+                    <button type="button" class="new-filter"><span class="new-dot" aria-hidden="true"></span>Nauji · 2</button>
+                    <button type="button">Vilnius · 10</button>
+                    <button type="button">Kaunas · 2</button>
+                    <button type="button">Klaipėda · 0</button>
+                    <button type="button">Šiauliai · 0</button>
+                    <button type="button">Panevėžys · 0</button>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table class="screens-table">
+                    <thead>
+                      <tr>
+                        <th class="screen-col">Ekranas</th>
+                        <th>Parodymai</th>
+                        <th>OTS</th>
+                        <th>Klipo kaina</th>
+                        <th>CPT</th>
+                        <th>Bruto</th>
+                        <th>Nuolaida</th>
+                        <th class="money-col">Kaina</th>
+                      </tr>
+                    </thead>
+                    <tbody id="screensBody"></tbody>
+                  </table>
+                </div>
+              </article>
+
+              <aside class="panel setup-panel">
+                <div class="panel-header compact">
+                  <div>
+                    <h2>Išdėstymo informacija</h2>
+                  </div>
+                </div>
+                <div class="setup-content">
+                  <div class="field">
+                    <span class="field-heading-row"><span>Klipo trukmė (s)</span><a class="field-help" href="https://www.piksel.lt/klipai">Reikalavimai klipams</a></span>
+                    <button class="duration-select-trigger" type="button">
+                      <span>10 sekundžių</span>
+                      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 7.5 4.5 4.5 4.5-4.5"/></svg>
+                    </button>
+                  </div>
+                  <div class="field period-field">
+                    <div class="period-head-row">
+                      <button type="button" class="period-label-toggle">Laikotarpis</button>
+                      <button type="button" class="period-split-link">Suskaidyti</button>
+                    </div>
+                    <span class="date-range-inputs">
+                      <span class="iso-date-control">
+                        <input type="text" value="2026-10-31" aria-label="Laikotarpis nuo" readonly />
+                      </span>
+                      <span class="date-range-arrow" aria-hidden="true">→</span>
+                      <span class="iso-date-control">
+                        <input type="text" value="2026-11-06" aria-label="Laikotarpis iki" readonly />
+                      </span>
+                    </span>
+                  </div>
+                  <div class="schedule-wrap">
+                    <table class="schedule" id="scheduleGrid"></table>
+                  </div>
+                </div>
+              </aside>
+            </section>
+          </main>
+
+          <footer class="summary-bar" id="calculatorFooter">
+            <div class="summary-inner">
+              <div class="summary-selection">
+                <span>Pasirinkta:</span>
+                <strong>4 ekranai</strong>
+              </div>
+              <div class="summary-pricing">
+                <span class="discount-item">Apimties nuolaida: <strong>4%</strong></span>
+                <span class="pricing-separator">•</span>
+                <span class="discount-item">Laikotarpio nuolaida: <strong>1%</strong></span>
+                <span class="pricing-separator">•</span>
+                <span>Viso be PVM: <strong>0,00 €</strong></span>
+              </div>
+            </div>
+          </footer>
+        </div>
+        <p class="mock-note">Išdėstymo tinklelis rodomas papildomai ir paliktas tuščias. Max, Medi, Min ir Pikas nededami. Paaiškinimo sakinio nėra.</p>
+      </section>
+    </div>
+
+    <script>
+      const formFields = (name) => `
+        <div class="order-fields">
+          <label>Pavadinimas<input type="text" value="Pimyn Taxtas Barteris" /></label>
+          <fieldset>
+            <legend>Tipas</legend>
+            <div class="order-types">
+              <label><input type="radio" name="${name}" checked /> Agentūra</label>
+              <label><input type="radio" name="${name}" /> Klientas</label>
+            </div>
+          </fieldset>
+          <label>Agentūra<input type="text" value="Carat" /></label>
+        </div>
+        <div class="order-actions">
+          <button type="button" class="btn-secondary">Atšaukti</button>
+          <button type="button" class="btn-primary">Išsaugoti ir tęsti</button>
+        </div>`;
+      const disclose = `<button type="button" class="disclose" aria-expanded="true" aria-label="Išskleisti barterį"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m7.5 5 5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+      const mark = `<label class="barter-check"><input type="checkbox" /> Barteris</label>`;
+      const variants = [
+        {
+          className: "",
+          title: "1. Po antrašte",
+          note: "Ženklas šalia pavadinimo. Laukelis iškart po juo.",
+          card: (n) => `
+            <div class="order-head">
+              <h2>Naujas užsakymas</h2>
+              ${disclose}
+            </div>
+            <div class="barter-slot">${mark}</div>
+            ${formFields(n)}`,
+        },
+        {
+          className: "",
+          title: "2. Rėmelis",
+          note: "Išsiskleidžia laukelis su antrašte, kaip Tipas.",
+          card: (n) => `
+            <div class="order-head">
+              <h2>Naujas užsakymas</h2>
+              ${disclose}
+            </div>
+            <div class="barter-slot barter-box">
+              <span class="barter-caption">Barteris</span>
+              <label class="barter-check"><input type="checkbox" /> Pažymėti</label>
+            </div>
+            ${formFields(n)}`,
+        },
+        {
+          className: "v-inline",
+          title: "3. Toje pačioje eilutėje",
+          note: "Pažymėjimas atsiranda šalia antraštės, forma nepasistumia.",
+          card: (n) => `
+            <div class="order-head">
+              <h2>Naujas užsakymas</h2>
+              ${disclose}
+              <div class="barter-slot">${mark}</div>
+            </div>
+            ${formFields(n)}`,
+        },
+        {
+          className: "",
+          title: "4. Ženklas dešinėje",
+          note: "Ženklas dešiniajame antraštės krašte. Juosta po juo.",
+          card: (n) => `
+            <div class="order-head end">
+              <h2>Naujas užsakymas</h2>
+              ${disclose}
+            </div>
+            <div class="barter-slot barter-strip">${mark}</div>
+            ${formFields(n)}`,
+        },
+        {
+          className: "",
+          title: "5. Virš mygtukų",
+          note: "Pavadinimas ir agentūra lieka vietoje. Barteris apačioje.",
+          card: (n) => `
+            <div class="order-head">
+              <h2>Naujas užsakymas</h2>
+              ${disclose}
+            </div>
+            ${formFields(n).replace(
+              '<div class="order-actions">',
+              `<div class="barter-slot barter-before-actions">${mark}</div><div class="order-actions">`
+            )}`,
+        },
+      ];
+      document.getElementById("variantGrid").innerHTML = variants.map((variant, index) => `
+        <article class="variant is-open ${variant.className}">
+          <p class="variant-label">${variant.title}<span>${variant.note}</span></p>
+          <form class="order-card" onsubmit="return false">${variant.card("kind" + index)}</form>
+        </article>`).join("");
+      document.querySelectorAll(".disclose").forEach((button) => {
+        button.addEventListener("click", () => {
+          const variant = button.closest(".variant");
+          const open = !variant.classList.contains("is-open");
+          variant.classList.toggle("is-open", open);
+          button.setAttribute("aria-expanded", String(open));
+        });
+      });
+
+      const video = '<span class="format-pill video"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.25 3.5 12 8l-6.75 4.5z"></path></svg>Video</span>';
+      const screens = [
+        ["Panorama", "Vilnius", false, ""],
+        ["Laisvės", "Vilnius", false, ""],
+        ["Narbuto", "Vilnius", false, ""],
+        ["Justiniškės", "Vilnius", true, ""],
+        ["Karoliniškės", "Vilnius", false, ""],
+        ["Compensa", "Vilnius", false, ""],
+        ["Medi", "Vilnius", true, ""],
+        ["Senukai", "Vilnius", false, ""],
+        ["Ateities", "Vilnius", true, "new"],
+        ["Riomerio", "Vilnius", true, "new"],
+        ["Nordika", "Vilnius", false, ""],
+        ["Urmas", "Kaunas", false, ""],
+      ];
+      document.getElementById("screensBody").innerHTML = screens.map(([name, city, on, fresh]) => `
+        <tr class="${on ? "selected" : ""}">
+          <td>
+            <div class="screen-cell">
+              <label class="switch"><input type="checkbox" ${on ? "checked" : ""} /><span></span></label>
+              <div class="screen-copy">
+                <div class="screen-title-line">
+                  <strong>${name}</strong>
+                  <button type="button" class="screen-info-btn" aria-label="Ekrano informacija">i</button>
+                  ${video}
+                  ${fresh === "new" ? '<span class="new-pill">Naujas</span>' : ""}
+                </div>
+                <span>${city}</span>
+              </div>
+            </div>
+          </td>
+          ${"<td class=\"muted-value\">—</td>".repeat(7)}
+        </tr>`).join("");
+
+      const days = ["P", "A", "T", "K", "P", "Š", "S"];
+      const hours = Array.from({ length: 17 }, (_, index) => index + 6);
+      document.getElementById("scheduleGrid").innerHTML = `
+        <thead><tr>
+          <th>Val.</th>
+          ${days.map((day) => `<th><button type="button" class="axis-btn">${day}</button></th>`).join("")}
+        </tr></thead>
+        <tbody>
+          ${hours.map((hour) => `
+            <tr>
+              <td><button type="button" class="axis-btn">${hour}–${hour + 1}</button></td>
+              ${days.map(() => `<td><button type="button"></button></td>`).join("")}
+            </tr>`).join("")}
+        </tbody>`;
+    </script>
+  </body>
+</html>

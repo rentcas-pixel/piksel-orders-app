@@ -4,13 +4,15 @@ import { useMemo } from 'react';
 import { PlusCircleIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { IsoDateField } from '@/components/IsoDateField';
 import type { Order, OrderBillingPeriod } from '@/types';
-import { formatDateInputValue } from '@/lib/date-utils';
+import { daysInclusiveBetween, formatDateInputValue, parseDateOnlyLocal } from '@/lib/date-utils';
 import { formatEuro } from '@/lib/invoice-utils';
 import {
+  countBillableDays,
   getBillableMonthlyDistribution,
   sortBillingPeriods,
   validateBillingPeriods,
 } from '@/lib/order-billing-periods';
+import { randomId } from '@/lib/random-id';
 
 export interface OrderBillingPeriodsSectionProps {
   order: Order;
@@ -19,10 +21,12 @@ export interface OrderBillingPeriodsSectionProps {
   onEnabledChange: (enabled: boolean) => void;
   onPeriodsChange: (periods: OrderBillingPeriod[]) => void;
   onClose?: () => void;
+  /** Nerodyti sąskaitavimo peržiūros (kai sumos jau matomos „Sąskaitos pagal mėnesį“). */
+  hidePreview?: boolean;
 }
 
 function createEmptyPeriod(): OrderBillingPeriod {
-  return { id: `period-${crypto.randomUUID()}`, active_from: '', active_to: '' };
+  return { id: `period-${randomId()}`, active_from: '', active_to: '' };
 }
 
 export function OrderBillingPeriodsSection({
@@ -32,6 +36,7 @@ export function OrderBillingPeriodsSection({
   onEnabledChange,
   onPeriodsChange,
   onClose,
+  hidePreview = false,
 }: OrderBillingPeriodsSectionProps) {
   const sortedPeriods = useMemo(() => sortBillingPeriods(periods), [periods]);
   const orderMinDate = formatDateInputValue(order.from);
@@ -48,6 +53,16 @@ export function OrderBillingPeriodsSection({
     if (!enabled || periods.length === 0 || !order.from || !order.to) return null;
     return validateBillingPeriods(periods, order.from, order.to);
   }, [enabled, order.from, order.to, periods]);
+
+  const periodDays = (period: OrderBillingPeriod) => {
+    const from = parseDateOnlyLocal(period.active_from);
+    const to = parseDateOnlyLocal(period.active_to);
+    return from && to ? daysInclusiveBetween(from, to) : 0;
+  };
+  const totalActiveDays =
+    enabled && periods.length > 0 && !validationError && order.from && order.to
+      ? countBillableDays(order.from, order.to, periods)
+      : 0;
 
   const addPeriod = () => {
     onEnabledChange(true);
@@ -105,7 +120,7 @@ export function OrderBillingPeriodsSection({
               onClick={disableSplit}
               className="rounded px-2 py-1 text-xs text-gray-600 hover:bg-white/70 dark:text-gray-300 dark:hover:bg-gray-800/70"
             >
-              Išjungti
+              Išjungti periodus
             </button>
           )}
           {onClose && (
@@ -169,6 +184,11 @@ export function OrderBillingPeriodsSection({
                     onChange={(value) => updatePeriod(index, 'active_to', value)}
                   />
                 </label>
+                {periodDays(period) > 0 ? (
+                  <span className="text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                    {periodDays(period)} d.
+                  </span>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => removePeriod(index)}
@@ -186,7 +206,13 @@ export function OrderBillingPeriodsSection({
           <p className="text-xs text-red-600 dark:text-red-400">{validationError}</p>
         )}
 
-        {preview.length > 0 && !validationError && (
+        {totalActiveDays > 0 && (
+          <p className="text-xs text-gray-600 dark:text-gray-300">
+            Iš viso aktyvu <span className="font-semibold">{totalActiveDays} d.</span>
+          </p>
+        )}
+
+        {!hidePreview && preview.length > 0 && !validationError && (
           <div className="rounded-md border border-gray-200 bg-white/80 p-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900/80 dark:text-gray-400">
             <p className="mb-1 font-medium text-gray-800 dark:text-gray-200">
               Sąskaitavimo peržiūra (automatinė)

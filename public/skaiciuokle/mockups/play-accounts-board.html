@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Play — Kampanijos</title>
+  <style>
+    :root {
+      --bg: #f6f3fb;
+      --lilac: #c9b6f2;
+      --lilac-2: #b79ae8;
+      --card: #ffffff;
+      --ink: #2b2438;
+      --muted: #9a93a8;
+      --line: #eeeaf6;
+      --green: #22c55e;
+      --green-soft: #e8f9ee;
+      --amber: #f59e0b;
+      --amber-soft: #fef6e7;
+      --purple: #7c5cbf;
+      --row: #f7f2ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 80% -10%, #efe7ff 0%, transparent 55%),
+        var(--bg);
+    }
+    .stage {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 48px 24px 64px;
+    }
+    .stack {
+      position: relative;
+      width: min(1080px, 100%);
+    }
+    .sheet {
+      position: absolute;
+      inset: 18px -22px -28px 22px;
+      border-radius: 28px;
+      background: var(--lilac);
+      transform: rotate(2.4deg);
+    }
+    .sheet.b {
+      inset: 8px -14px -18px 14px;
+      background: var(--lilac-2);
+      transform: rotate(-1.6deg);
+      opacity: 0.85;
+    }
+    .app {
+      position: relative;
+      background: var(--card);
+      border-radius: 26px;
+      border: 1px solid #ece7f6;
+      box-shadow: 0 18px 50px rgba(90, 60, 140, 0.08);
+      padding: 18px 18px 14px;
+    }
+    .crumb {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 2px 6px 10px;
+    }
+    .views {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 0 6px 14px;
+    }
+    .views button {
+      border: 1px solid #eee9f6;
+      background: #fff;
+      color: #5b5368;
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 13px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .views button.on {
+      background: #f7f4fb;
+      border-color: #e4dcf3;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .views .new {
+      background: #22c55e;
+      border-color: #22c55e;
+      color: #fff;
+      font-weight: 600;
+    }
+    .table {
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .cols, .row {
+      display: grid;
+      grid-template-columns: 44px minmax(160px, 1.1fr) minmax(180px, 1.4fr) 72px 110px 130px 78px 40px;
+      gap: 8px;
+      align-items: center;
+    }
+    .cols {
+      padding: 10px 14px;
+      font-size: 12px;
+      color: var(--muted);
+      border-bottom: 1px solid var(--line);
+    }
+    .row {
+      padding: 11px 14px;
+      font-size: 13px;
+      border-top: 1px solid var(--line);
+      cursor: pointer;
+    }
+    .row:first-of-type { border-top: 0; }
+    .row:hover, .row.sel { background: var(--row); }
+    .dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 99px;
+      margin-left: 8px;
+      box-shadow: inset 0 0 0 2px rgba(255,255,255,.7);
+    }
+    .name {
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .name svg { color: #c4bdd2; }
+    .note { color: #7c7588; }
+    .closed {
+      width: 18px;
+      height: 18px;
+      border-radius: 99px;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .closed.yes { background: var(--green-soft); color: var(--green); }
+    .closed.no { border: 1.5px solid #e4dfec; color: transparent; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      width: fit-content;
+    }
+    .pill.new { background: var(--green-soft); color: #16a34a; }
+    .pill.work { background: var(--amber-soft); color: #c2410c; }
+    .pill.live { background: #efe8ff; color: #6d28d9; }
+    .pill.done { background: #f1f0f4; color: #8b8496; }
+    .prog {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #6f677d;
+      font-size: 12px;
+    }
+    .bar {
+      flex: 1;
+      height: 6px;
+      border-radius: 99px;
+      background: #efeaf8;
+      overflow: hidden;
+      min-width: 54px;
+    }
+    .bar > i { display: block; height: 100%; background: var(--purple); border-radius: 99px; }
+    .due { color: #6f677d; font-size: 12px; }
+    .av {
+      width: 26px;
+      height: 26px;
+      border-radius: 99px;
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-size: 9px;
+      font-weight: 700;
+    }
+    .pager {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      padding: 14px 8px 6px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .pager button {
+      border: 1px solid #eee9f6;
+      background: #fff;
+      border-radius: 99px;
+      padding: 5px 10px;
+      color: #6f677d;
+      cursor: pointer;
+    }
+    .pager .on {
+      background: var(--ink);
+      color: #fff;
+      border-color: var(--ink);
+    }
+    @media (max-width: 860px) {
+      .cols, .row { grid-template-columns: 36px 1fr 90px 40px; }
+      .cols span:nth-child(n+4):not(:last-child),
+      .row > :nth-child(n+4):not(.av) { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div class="stack">
+      <div class="sheet"></div>
+      <div class="sheet b"></div>
+      <div class="app">
+        <div class="crumb">play.piksel.lt · Kampanijos</div>
+        <div class="views" id="views">
+          <button class="new" type="button">+ Naujas</button>
+          <button class="on" type="button" data-tab="all">Visos ▾</button>
+          <button type="button" data-tab="live">Ekranuose</button>
+          <button type="button" data-tab="risk">Problema</button>
+          <button type="button" data-tab="new">Nauji ▾</button>
+        </div>
+        <div class="table">
+          <div class="cols">
+            <span></span>
+            <span>Klientas</span>
+            <span>Pastaba</span>
+            <span>Patvirtinta</span>
+            <span>Status</span>
+            <span>Media</span>
+            <span>Iki</span>
+            <span></span>
+          </div>
+          <div id="board"></div>
+        </div>
+        <div class="pager">
+          <button type="button">‹ Previous</button>
+          <button class="on" type="button">1</button>
+          <button type="button">2</button>
+          <button type="button">Next ›</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const AGENCY = {
+      "Media House": { bg: "#7c3aed", t: "MH" },
+      "Carat": { bg: "#db2777", t: "CA" },
+      "Owexx": { bg: "#d97706", t: "OW" },
+      "Havas Media": { bg: "#0f766e", t: "HM" },
+      "Dentsu": { bg: "#2563eb", t: "DE" },
+      "Open": { bg: "#4f46e5", t: "OP" },
+      "DDB": { bg: "#b45309", t: "DD" },
+      "McCann": { bg: "#be185d", t: "MC" },
+      "BPN": { bg: "#15803d", t: "BP" }
+    };
+    const TODAY = Date.parse("2026-09-17T00:00:00");
+    const RAW = [
+      { id: "random", client: "Random", agency: "Carat", from: "2026-09-15", to: "2026-09-21", approved: false, mediaOk: 0, mediaNeed: 2, live: false, price: 286.34 },
+      { id: "pigu", client: "Pigu.lt", agency: "Open", from: "2026-09-22", to: "2026-09-28", approved: false, mediaOk: 0, mediaNeed: 2, live: false, price: 940.12 },
+      { id: "redbull", client: "Red Bull", agency: "Havas Media", from: "2026-09-20", to: "2026-09-26", approved: false, mediaOk: 0, mediaNeed: 2, live: false, price: 286.34 },
+      { id: "felix", client: "Felix katės", agency: "Media House", from: "2026-09-07", to: "2026-09-20", approved: true, mediaOk: 2, mediaNeed: 2, live: false, price: 1045.98 },
+      { id: "pano", client: "Test-Panorama", agency: "Media House", from: "2026-09-07", to: "2026-09-13", approved: true, mediaOk: 1, mediaNeed: 2, live: false, price: 1878.4 },
+      { id: "bite", client: "Bitė Planai", agency: "Media House", from: "2026-09-13", to: "2026-09-19", approved: true, mediaOk: 0, mediaNeed: 10, live: false, price: 2156 },
+      { id: "tech", client: "Tech Zity", agency: "Dentsu", from: "2026-09-13", to: "2026-09-26", approved: true, mediaOk: 8, mediaNeed: 10, live: false, price: 1878.4 },
+      { id: "lidl", client: "Lidl savaitė", agency: "McCann", from: "2026-09-13", to: "2026-09-19", approved: true, mediaOk: 7, mediaNeed: 10, live: false, price: 1680 },
+      { id: "jysk", client: "JYSK", agency: "Carat", from: "2026-09-07", to: "2026-09-13", approved: true, mediaOk: 2, mediaNeed: 2, live: true, price: 3210 },
+      { id: "oro", client: "Lietuvos oro uostai", agency: "Carat", from: "2026-09-07", to: "2026-09-13", approved: true, mediaOk: 2, mediaNeed: 2, live: true, price: 2540 },
+      { id: "tele2", client: "Tele2 Planai", agency: "Media House", from: "2026-09-07", to: "2026-09-13", approved: true, mediaOk: 10, mediaNeed: 10, live: true, price: 2156 },
+      { id: "maxima", client: "Maxima vasara", agency: "DDB", from: "2026-09-06", to: "2026-09-12", approved: true, mediaOk: 12, mediaNeed: 12, live: true, price: 4320.5 }
+    ];
+    const MONTH = ["sau","vas","kov","bal","geg","bir","lie","rugp","rugs","spa","lap","grd"];
+    const state = { sel: "felix", tab: "all" };
+
+    function enrich(row) {
+      const ended = Date.parse(row.to + "T00:00:00") < TODAY;
+      const pct = row.mediaNeed ? Math.round((row.mediaOk / row.mediaNeed) * 100) : 0;
+      let pill = "new", pillText = "Nauja", color = "#f59e0b", note = row.agency + " · dar nepatvirtinta";
+      if (row.live) {
+        pill = "live"; pillText = "Ekranuose"; color = "#22c55e";
+        note = row.agency + " · rodoma ekranuose";
+      } else if (ended && row.approved) {
+        pill = "done"; pillText = "Pasibaigė"; color = "#c4bdd2";
+        note = row.agency + " · laikotarpis baigėsi";
+      } else if (row.approved && pct >= 100) {
+        pill = "work"; pillText = "Vykdoma"; color = "#22c55e";
+        note = row.agency + " · klipai ok, galima rodyti";
+      } else if (row.approved) {
+        pill = "work"; pillText = "Vykdoma"; color = pct > 0 ? "#f59e0b" : "#ef4444";
+        note = row.agency + " · trūksta media " + row.mediaOk + "/" + row.mediaNeed;
+      }
+      const due = row.to.slice(8) + " " + MONTH[Number(row.to.slice(5, 7)) - 1];
+      return { ...row, pct, pill, pillText, color, note, due, risk: row.approved && !row.live && pct < 100 };
+    }
+    const ROWS = RAW.map(enrich);
+
+    function rowHtml(row) {
+      const ag = AGENCY[row.agency] || { bg: "#888", t: "—" };
+      return `<div class="row${state.sel === row.id ? " sel" : ""}" data-id="${row.id}">
+        <span class="dot" style="background:${row.color}"></span>
+        <div class="name">${row.client} <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></div>
+        <div class="note">${row.note}</div>
+        <span class="closed ${row.approved ? "yes" : "no"}">${row.approved ? "✓" : ""}</span>
+        <span class="pill ${row.pill}">${row.pillText}</span>
+        <div class="prog"><span>${row.pct}%</span><div class="bar"><i style="width:${row.pct}%"></i></div></div>
+        <span class="due">${row.due}</span>
+        <span class="av" style="background:${ag.bg}" title="${row.agency}">${ag.t}</span>
+      </div>`;
+    }
+    function draw() {
+      const rows = ROWS.filter((r) => {
+        if (state.tab === "live") return r.live;
+        if (state.tab === "risk") return r.risk;
+        if (state.tab === "new") return !r.approved;
+        return true;
+      });
+      document.getElementById("board").innerHTML = rows.map(rowHtml).join("");
+      document.querySelectorAll(".row").forEach((el) => {
+        el.addEventListener("click", () => { state.sel = el.dataset.id; draw(); });
+      });
+    }
+    document.querySelectorAll("#views [data-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.tab = btn.dataset.tab;
+        document.querySelectorAll("#views [data-tab]").forEach((b) => b.classList.toggle("on", b === btn));
+        draw();
+      });
+    });
+    draw();
+  </script>
+</body>
+</html>

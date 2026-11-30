@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Order } from '@/types';
 import {
+  billingPeriodsFromOrder,
+  campaignWavesFromOrder,
+  firstCampaignWaves,
   countBillableDays,
   filterOrdersForPeriodTab,
   getBillableDaysInMonth,
@@ -55,6 +58,73 @@ describe('order billing periods', () => {
     expect(orderMatchesBillingPeriodFilter(order, '05', '2026', samplePeriods)).toBe(true);
   });
 
+  it('reads play campaign waves for the monthly split', () => {
+    const order = makeOrder({
+      from: '2027-01-11',
+      to: '2027-11-21',
+      final_price: 1291.84,
+      details: {
+        billingPeriods: [
+          { id: 'w1', from: '2027-01-11', to: '2027-01-24' },
+          { id: 'w2', from: '2027-04-05', to: '2027-04-15' },
+          { id: 'w3', from: '2027-09-13', to: '2027-09-20' },
+        ],
+      },
+    });
+    const periods = billingPeriodsFromOrder(order);
+    expect(periods).toEqual([
+      { id: 'w1', active_from: '2027-01-11', active_to: '2027-01-24' },
+      { id: 'w2', active_from: '2027-04-05', active_to: '2027-04-15' },
+      { id: 'w3', active_from: '2027-09-13', active_to: '2027-09-20' },
+    ]);
+
+    const distribution = getBillableMonthlyDistribution(
+      order.from,
+      order.to,
+      order.final_price,
+      periods
+    );
+    expect(distribution.map((entry) => [entry.year, entry.month, entry.days])).toEqual([
+      [2027, 1, 14],
+      [2027, 4, 11],
+      [2027, 9, 8],
+    ]);
+    expect(distribution.reduce((sum, entry) => sum + entry.amount, 0)).toBeCloseTo(1291.84, 2);
+  });
+
+  it('falls back to calculator billingPeriods when campaign waves are absent', () => {
+    const order = makeOrder() as Order & { billingPeriods: unknown };
+    order.billingPeriods = [
+      { id: 'wave', active_from: '2026-04-01', active_to: '2026-04-10' },
+    ];
+    expect(billingPeriodsFromOrder(order)).toEqual([
+      { id: 'wave', active_from: '2026-04-01', active_to: '2026-04-10' },
+    ]);
+    expect(billingPeriodsFromOrder(makeOrder())).toEqual([]);
+  });
+
+  it('turns saved campaign waves into excel sheets, newest source first', () => {
+    const order = makeOrder({
+      from: '2025-11-02',
+      to: '2025-11-29',
+      details: {
+        billingPeriods: [
+          { id: 'w2', from: '2025-11-23', to: '2025-11-29' },
+          { id: 'w1', from: '2025-11-02', to: '2025-11-15' },
+        ],
+      },
+    });
+    expect(campaignWavesFromOrder(order)).toEqual([
+      { from: '2025-11-02', to: '2025-11-15' },
+      { from: '2025-11-23', to: '2025-11-29' },
+    ]);
+    expect(firstCampaignWaves({ details: {} }, order)).toEqual([
+      { from: '2025-11-02', to: '2025-11-15' },
+      { from: '2025-11-23', to: '2025-11-29' },
+    ]);
+    expect(campaignWavesFromOrder(makeOrder())).toEqual([]);
+  });
+
   it('distributes amount across active days only', () => {
     const distribution = getBillableMonthlyDistribution(
       '2026-04-01',
@@ -63,7 +133,7 @@ describe('order billing periods', () => {
       samplePeriods
     );
     const total = distribution.reduce((sum, entry) => sum + entry.amount, 0);
-    expect(Math.abs(total - 3000)).toBeLessThan(0.05);
+    expect(total).toBe(3000);
   });
 
   it('detects non-continuous billing vs full campaign', () => {

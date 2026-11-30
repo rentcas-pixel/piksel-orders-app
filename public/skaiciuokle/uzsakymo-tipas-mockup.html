@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="lt">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Užsakymo tipas — 3 maketai</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <style>
+      :root {
+        --ink: #172033;
+        --muted: #667085;
+        --line: #e4e9f0;
+        --green: #16b978;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: #eef1f4;
+        color: var(--ink);
+        font-family: Inter, system-ui, sans-serif;
+        font-size: 14px;
+      }
+      header.page, nav.jump, main { width: min(1180px, calc(100% - 40px)); margin-left: auto; margin-right: auto; }
+      header.page { margin-top: 28px; }
+      header.page h1 { margin: 0 0 6px; font-size: 20px; letter-spacing: -0.02em; }
+      header.page p { margin: 0; color: var(--muted); max-width: 680px; line-height: 1.45; }
+      nav.jump { display: flex; gap: 8px; margin-top: 16px; }
+      nav.jump a {
+        display: inline-flex; align-items: center; height: 32px; padding: 0 12px;
+        border: 1px solid var(--line); border-radius: 8px; background: #fff;
+        color: var(--ink); font-size: 13px; font-weight: 600; text-decoration: none;
+      }
+      main { margin-top: 18px; margin-bottom: 48px; display: grid; gap: 22px; }
+      .block h2 { margin: 0 0 4px; font-size: 15px; }
+      .block .note { margin: 0 0 12px; color: var(--muted); line-height: 1.45; }
+      .stage {
+        display: grid; place-items: center; min-height: 460px;
+        border-radius: 16px; background: rgba(16, 24, 40, .45); padding: 28px;
+      }
+      .modal {
+        width: min(520px, 100%); overflow: hidden; border-radius: 14px; background: #fff;
+        box-shadow: 0 28px 70px rgba(16, 24, 40, .28);
+      }
+      .modal header, .modal .body, .modal footer { padding: 20px; }
+      .modal header { display: flex; justify-content: space-between; gap: 16px; border-bottom: 1px solid #e6ebf2; }
+      .modal h3 { margin: 0; font-size: 22px; }
+      .modal header p { margin: 6px 0 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+      .modal .x { width: 30px; height: 30px; border: 0; border-radius: 7px; background: #f2f4f7; color: #7b8595; font-size: 20px; }
+      .modal .body { display: grid; gap: 14px; }
+      .field { display: grid; gap: 6px; }
+      .field span, .field legend { color: #526074; font-size: 13px; font-weight: 600; }
+      .field input, .field select {
+        width: 100%; height: 42px; padding: 0 12px; border: 1px solid #e3e8ef; border-radius: 8px;
+        color: var(--ink); background: #fff; font: inherit; font-size: 16px;
+      }
+      fieldset { margin: 0; padding: 0; border: 0; }
+      .radios { display: flex; gap: 16px; margin-top: 6px; }
+      .radios label { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+      .tabs {
+        display: inline-flex; gap: 4px; width: fit-content; margin-top: 2px; padding: 4px;
+        border: 1px solid #e4e9f0; border-radius: 10px; background: #f7f9fc;
+      }
+      .tabs button {
+        min-height: 36px; padding: 0 16px; border: 0; border-radius: 8px;
+        background: transparent; color: #5b677a; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+      }
+      .tabs button.on { background: #fff; color: #172033; box-shadow: 0 1px 3px rgba(16, 24, 40, .08); }
+      .modal footer { display: flex; justify-content: flex-end; gap: 8px; padding-top: 0; }
+      .btn { height: 34px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: 14px; font-weight: 500; }
+      .btn.ghost { border: 1px solid #dce2e9; background: #fff; color: #475467; }
+      .btn.blue { border: 1px solid #2563eb; background: #2563eb; color: #fff; }
+      .calc {
+        overflow: hidden; border: 1px solid #dcdfea; border-radius: 12px; background: #f9f9fb;
+      }
+      .calc-top {
+        display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 18px;
+        background: #fff; border-bottom: 1px solid #e6ebf2;
+      }
+      .brand { font-weight: 800; letter-spacing: -0.04em; }
+      .meta { color: #46536f; font-size: 12px; }
+      .layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; }
+      .panel { background: #fff; }
+      .panel + .panel { border-left: 1px solid #e6ebf2; }
+      .panel-head { display: flex; align-items: center; min-height: 58px; padding: 0 18px; }
+      .mode-icon { display: inline-flex; align-items: center; }
+      .mode-icon img { display: block; }
+      .mode-icon.screen img { height: 42px; width: auto; }
+      .mode-icon.viaduct img { height: 22px; width: auto; }
+      .filters { display: flex; align-items: center; gap: 10px; padding: 0 18px 14px; }
+      .search, .chip, .pack {
+        height: 36px; border: 1px solid #e1e6ed; border-radius: 9px; background: #fff; color: var(--ink);
+      }
+      .search { display: flex; align-items: center; gap: 6px; min-width: 180px; padding: 0 10px; color: #98a2b3; }
+      .chip, .pack { padding: 0 12px; font-size: 13px; font-weight: 500; }
+      .pack { margin-left: auto; border-radius: 999px; }
+      .colhead, .city, .row, .foot {
+        display: grid; grid-template-columns: 1.4fr .6fr .7fr .8fr; align-items: center;
+      }
+      .colhead { height: 40px; padding: 0 18px; color: #59657b; font-size: 13px; font-weight: 600; background: #fafbfc; box-shadow: 0 1px 0 #dcdfea; }
+      .city {
+        display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 18px;
+        background: #eef0f3; border-bottom: 1px solid #e3e7ed; font-weight: 600;
+      }
+      .city b { color: var(--green); font-weight: 600; }
+      .city span { color: #98a2b3; font-size: 13px; font-weight: 500; }
+      .row { height: 52px; padding: 0 18px; border-bottom: 1px solid #edf0f4; background: #f9f9fb; }
+      .row.on { background: #fff; box-shadow: inset 3px 0 0 #1dbb7a; }
+      .name { display: flex; align-items: center; gap: 10px; font-weight: 650; }
+      .sw { width: 36px; height: 20px; border-radius: 999px; background: #dfe4ea; position: relative; flex: none; }
+      .sw i { position: absolute; width: 16px; height: 16px; top: 2px; left: 2px; border-radius: 50%; background: #fff; }
+      .row.on .sw { background: var(--green); }
+      .row.on .sw i { left: 18px; }
+      .pill { padding: 1px 6px; border: 1px solid #e1e6ec; border-radius: 999px; color: #7f8999; font-size: 11px; font-weight: 500; }
+      .pill.video { color: #426db8; border-color: #d8e4fb; background: #f6f9ff; }
+      .num { color: #8997b6; font-size: 13px; text-align: right; }
+      .row.on .num { color: var(--ink); }
+      .foot { height: 42px; padding: 0 18px; background: #f3f5f8; border-top: 1px solid #cfd6e3; font-weight: 600; }
+      .setup { padding: 16px 16px 20px; }
+      .setup h3 { margin: 0 0 14px; font-size: 16px; }
+      .setup .lbl { display: flex; justify-content: space-between; margin-bottom: 6px; color: #526074; font-size: 13px; font-weight: 600; }
+      .setup .lbl a { color: #2563eb; font-weight: 500; text-decoration: none; }
+      .fake-select {
+        display: flex; align-items: center; justify-content: space-between; height: 40px; margin-bottom: 14px;
+        padding: 0 12px; border: 1px solid #dfe4eb; border-radius: 8px; background: #fff;
+      }
+      .presets { display: flex; gap: 6px; margin-bottom: 14px; }
+      .presets span { padding: 7px 10px; border: 1px solid #dfe4eb; border-radius: 8px; background: #fff; font-size: 13px; }
+      .presets span.on { border-color: #8eb0ff; background: #f1f5ff; }
+      .grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+      .grid i { height: 14px; border-radius: 2px; background: #e7edf5; }
+      .grid i.on { background: #8ee0b8; }
+      @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } .panel + .panel { border-left: 0; border-top: 1px solid #e6ebf2; } }
+    </style>
+  </head>
+  <body>
+    <header class="page">
+      <h1>Užsakymo tipas</h1>
+      <p>Tipas pasirenkamas kuriant užsakymą. Sąraše lieka tik užrašas, be Ekranai / Viadukai jungiklio.</p>
+    </header>
+    <nav class="jump">
+      <a href="#kortele">1 Kortelė</a>
+      <a href="#ekranai">2 Ekranai</a>
+      <a href="#viadukai">3 Viadukai</a>
+    </nav>
+    <main>
+      <section class="block" id="kortele">
+        <h2>1. Kuriamo užsakymo kortelė</h2>
+        <p class="note">Planas yra atskiras klausimas nuo to, kas perka. Galima paspausti ir pažiūrėti abu.</p>
+        <div class="stage">
+          <article class="modal">
+            <header>
+              <div>
+                <h3>Naujas užsakymas</h3>
+                <p>Įrašykite pavadinimą, pasirinkite planą ir agentūrą arba klientą.</p>
+              </div>
+              <button class="x" type="button" aria-label="Uždaryti">×</button>
+            </header>
+            <div class="body">
+              <label class="field"><span>Pavadinimas</span><input value="Testinė vasaros kampanija" /></label>
+              <fieldset>
+                <legend>Planas</legend>
+                <div class="tabs" id="planTabs">
+                  <button type="button" class="on" data-plan="screens">Ekranai</button>
+                  <button type="button" data-plan="viaducts">Viadukai</button>
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend>Tipas</legend>
+                <div class="radios">
+                  <label><input type="radio" name="buyer" checked /> Agentūra</label>
+                  <label><input type="radio" name="buyer" /> Klientas</label>
+                </div>
+              </fieldset>
+              <label class="field">
+                <span>Agentūra</span>
+                <select><option>Pasirinkite agentūrą…</option><option>RIMI</option></select>
+              </label>
+            </div>
+            <footer>
+              <button class="btn ghost" type="button">Atšaukti</button>
+              <button class="btn blue" type="button">Išsaugoti ir tęsti</button>
+            </footer>
+          </article>
+        </div>
+      </section>
+
+      <section class="block" id="ekranai">
+        <h2>2. Ekranų sąrašas</h2>
+        <p class="note">Vietoj užrašo — ekrano ikona. Jungiklio perjungti į viadukus čia nėra.</p>
+        <article class="calc">
+          <div class="calc-top"><div class="brand">Piksel</div><div class="meta">Klientas: Test · Agentūra: RIMI</div></div>
+          <div class="layout">
+            <div class="panel">
+              <div class="panel-head">
+                <span class="mode-icon screen" role="img" aria-label="Ekranai" title="Ekranai">
+                  <img src="ikona-ekranas.png" alt="" />
+                </span>
+              </div>
+              <div class="filters">
+                <div class="search">⌕ Ieškoti ekrano ar miesto</div>
+                <button class="chip" type="button">Pasirinkti visus</button>
+                <button class="chip" type="button">Filtras</button>
+                <button class="pack" type="button">Vilniaus paketas</button>
+              </div>
+              <div class="colhead"><span>Ekranas</span><span>Parodymai</span><span>OTS</span><span>Kaina</span></div>
+              <div class="city">Vilnius <span><b>4</b> / 21</span></div>
+              <div class="row on"><div class="name"><span class="sw"><i></i></span>Panorama <span class="pill">Statinis</span></div><div class="num">1 800</div><div class="num">191 160</div><div class="num">161,41 €</div></div>
+              <div class="row on"><div class="name"><span class="sw"><i></i></span>Laisvės kelias <span class="pill">Statinis</span></div><div class="num">1 800</div><div class="num">192 600</div><div class="num">161,41 €</div></div>
+              <div class="row"><div class="name"><span class="sw"><i></i></span>Narbuto žiedas <span class="pill">Statinis</span></div><div class="num">1 800</div><div class="num">189 360</div><div class="num">161,41 €</div></div>
+              <div class="foot"><span>Viso</span><span>3 600</span><span>383 760</span><span>322,82 €</span></div>
+            </div>
+            <aside class="panel setup">
+              <h3>Išdėstymo informacija</h3>
+              <div class="lbl"><span>Klipo trukmė (s)</span><a>Reikalavimai klipams</a></div>
+              <div class="fake-select">10 sekundžių <span>⌄</span></div>
+              <div class="lbl"><span>Laikotarpis</span></div>
+              <div class="fake-select">2026-11-10 → 2026-11-17</div>
+              <div class="presets"><span>Max</span><span class="on">Medi</span><span>Min</span><span>Pikas</span></div>
+              <div class="grid" id="screenGrid"></div>
+            </aside>
+          </div>
+        </article>
+      </section>
+
+      <section class="block" id="viadukai">
+        <h2>3. Viadukų sąrašas</h2>
+        <p class="note">Vietoj užrašo — ilgas ekranas. Klipo trukmės ir Max / Medi / Min nėra, yra „Kas 1 minutę“. Sąrašas prasideda įjungtas.</p>
+        <article class="calc">
+          <div class="calc-top"><div class="brand">Piksel</div><div class="meta">Klientas: Test · Agentūra: RIMI</div></div>
+          <div class="layout">
+            <div class="panel">
+              <div class="panel-head">
+                <span class="mode-icon viaduct" role="img" aria-label="Viadukai" title="Viadukai">
+                  <img src="ikona-viadukas.png" alt="" />
+                </span>
+              </div>
+              <div class="filters">
+                <div class="search">⌕ Ieškoti viaduko</div>
+                <button class="chip" type="button">Pasirinkti visus</button>
+              </div>
+              <div class="colhead"><span>Ekranas</span><span>Parodymai</span><span>OTS</span><span>Kaina</span></div>
+              <div class="city">Vilnius <span><b>8</b> / 8</span></div>
+              <div class="row on"><div class="name"><span class="sw"><i></i></span>Konstitucijos <span class="pill video">Viadukas</span></div><div class="num">1 800</div><div class="num">210 400</div><div class="num">148,20 €</div></div>
+              <div class="row on"><div class="name"><span class="sw"><i></i></span>Narbuto <span class="pill video">Viadukas</span></div><div class="num">1 800</div><div class="num">198 600</div><div class="num">148,20 €</div></div>
+              <div class="row on"><div class="name"><span class="sw"><i></i></span>Geležinio Vilko <span class="pill video">Viadukas</span></div><div class="num">1 800</div><div class="num">220 100</div><div class="num">148,20 €</div></div>
+              <div class="foot"><span>Viso</span><span>14 400</span><span>1 680 000</span><span>1 185,60 €</span></div>
+            </div>
+            <aside class="panel setup">
+              <h3>Išdėstymo informacija</h3>
+              <div class="lbl"><span>Intensyvumas</span></div>
+              <div class="fake-select">Kas 1 minutę <span>⌄</span></div>
+              <div class="lbl"><span>Laikotarpis</span></div>
+              <div class="fake-select">2026-11-10 → 2026-11-17</div>
+              <div class="grid" id="viaductGrid"></div>
+            </aside>
+          </div>
+        </article>
+      </section>
+    </main>
+    <script>
+      const tabs = document.getElementById("planTabs");
+      tabs.addEventListener("click", (event) => {
+        const button = event.target.closest("button");
+        if (!button) return;
+        tabs.querySelectorAll("button").forEach((item) => item.classList.toggle("on", item === button));
+      });
+      const paint = (id, on) => {
+        const host = document.getElementById(id);
+        host.innerHTML = Array.from({ length: 24 }, (_, index) => `<i class="${on(index) ? "on" : ""}"></i>`).join("");
+      };
+      paint("screenGrid", (index) => [1, 4, 8, 11, 15, 18, 22].includes(index));
+      paint("viaductGrid", () => true);
+    </script>
+  </body>
+</html>

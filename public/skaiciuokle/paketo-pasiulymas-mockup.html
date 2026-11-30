@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="lt">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Piksel · Paketo pasiūlymas — mockup</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css?v=mockup-package-upsell" />
+    <style>
+      body { padding-bottom: 0; }
+      .mockup-banner {
+        position: sticky;
+        top: 0;
+        z-index: 200;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        padding: 10px 18px;
+        background: #fff8e6;
+        border-bottom: 1px solid #f0d78a;
+        color: #7a5b00;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .mockup-banner strong { font-weight: 700; }
+      .mockup-banner a { color: #2563eb; font-weight: 600; text-decoration: none; }
+      .mockup-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .mockup-controls button {
+        border: 1px solid #e8d59a;
+        border-radius: 999px;
+        padding: 5px 11px;
+        background: #fff;
+        color: #7a5b00;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .mockup-controls button.active {
+        border-color: #2563eb;
+        color: #2563eb;
+        background: #eef4ff;
+      }
+      .mockup-note {
+        width: 100%;
+        color: #8a6a12;
+        font-size: 12px;
+        font-weight: 400;
+      }
+
+      .package-upsell {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 14px;
+        border: 1px solid #d7e3ff;
+        border-radius: 10px;
+        background: #f7faff;
+      }
+      .package-upsell p {
+        margin: 0;
+        color: #1f2a3d;
+        font-size: 13.5px;
+        font-weight: 500;
+        line-height: 1.35;
+      }
+      .package-upsell p strong { font-weight: 700; color: #2563eb; }
+      .package-upsell-meta {
+        display: block;
+        margin-top: 2px;
+        color: #6b7789;
+        font-size: 11.5px;
+        font-weight: 500;
+      }
+      .package-upsell button {
+        flex-shrink: 0;
+        border: 0;
+        border-radius: 8px;
+        padding: 8px 12px;
+        background: #2563eb;
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .package-upsell button:hover { background: #1d4ed8; }
+
+      .upsell-table {
+        position: fixed;
+        z-index: 90;
+        left: 16px;
+        right: 16px;
+        bottom: 78px;
+        max-width: 920px;
+        margin: 0 auto;
+        box-shadow: 0 10px 28px rgba(16, 24, 40, 0.12);
+      }
+      .upsell-header {
+        margin: 0 16px 12px;
+      }
+      .upsell-footer {
+        flex: 1;
+        min-width: 0;
+        margin-right: 18px;
+        border-color: #c9d8f5;
+        background: #f4f7ff;
+      }
+      .upsell-footer p { font-size: 13px; }
+      .upsell-compact {
+        display: none;
+        margin: 0 0 0 auto;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: #2563eb;
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .package-btn-wrap {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 6px;
+      }
+
+      body[data-placement="table"] .upsell-header { display: flex; }
+      body[data-placement="table"] .upsell-table,
+      body[data-placement="table"] .upsell-footer,
+      body[data-placement="table"] .upsell-compact { display: none; }
+
+      body[data-placement="above-footer"] .upsell-table { display: flex; }
+      body[data-placement="above-footer"] .upsell-header,
+      body[data-placement="above-footer"] .upsell-footer,
+      body[data-placement="above-footer"] .upsell-compact { display: none; }
+
+      body[data-placement="footer"] .upsell-footer { display: flex; }
+      body[data-placement="footer"] .upsell-header,
+      body[data-placement="footer"] .upsell-table,
+      body[data-placement="footer"] .upsell-compact { display: none; }
+      body[data-placement="footer"] #calculatorFooter .summary-inner {
+        grid-template-columns: minmax(280px, 1.4fr) auto;
+      }
+
+      body[data-placement="button"] .upsell-compact { display: block; }
+      body[data-placement="button"] .upsell-header,
+      body[data-placement="button"] .upsell-table,
+      body[data-placement="button"] .upsell-footer { display: none; }
+
+      body.package-applied .package-upsell,
+      body.package-applied .upsell-compact { display: none !important; }
+
+      .mock-row.off td { color: #98a2b3; }
+      .mock-check {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        border: 1.5px solid #c5ced9;
+        display: inline-block;
+        vertical-align: middle;
+        margin-right: 8px;
+        position: relative;
+        background: #fff;
+      }
+      .mock-check.on {
+        border-color: #8eb0ff;
+        background: var(--blue-soft);
+      }
+      .mock-check.on::after {
+        content: "";
+        position: absolute;
+        left: 4px;
+        top: 1px;
+        width: 5px;
+        height: 9px;
+        border: solid var(--blue);
+        border-width: 0 2px 2px 0;
+        transform: rotate(45deg);
+      }
+      .screens-table tfoot td { font-weight: 600; background: #f8fafc; }
+      .city-filters button { pointer-events: none; }
+      .setup-panel { pointer-events: none; opacity: .72; }
+      #calculatorView { padding-bottom: 148px; }
+      .table-wrap { max-height: 420px; overflow: auto; }
+      .page-heading { display: none; }
+    </style>
+  </head>
+  <body class="calculator-mode" data-placement="above-footer">
+    <div class="mockup-banner">
+      <div><strong>Mockup</strong> — pavieniai Vilniaus ekranai → paketo pasiūlymas</div>
+      <div class="mockup-controls">
+        <button type="button" class="active" data-placement="above-footer">Virš kainos</button>
+        <button type="button" data-placement="table">Po paketais</button>
+        <button type="button" data-placement="footer">Footer’yje</button>
+        <button type="button" data-placement="button">Prie mygtuko</button>
+        <button type="button" id="resetDemo">Atstatyti</button>
+        <a href="./index.html#calculator">← Skaičiuoklė</a>
+      </div>
+      <div class="mockup-note">
+        X = viso Vilniaus paketo galutinė kaina − dabartinio plano galutinė kaina, po visų nuolaidų (80/86&nbsp;%, apimtis, laikotarpis). Skaičiai čia iliustraciniai.
+      </div>
+    </div>
+
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-left">
+          <a class="brand-fallback" href="./index.html#calculator" aria-label="Piksel pradžia">Piksel</a>
+        </div>
+        <div class="topbar-meta">
+          <span>Klientas: <strong>X</strong></span>
+          <span class="meta-separator">•</span>
+          <span>Agentūra: <strong>X</strong></span>
+          <span class="meta-separator">•</span>
+          <span>Kampanijos Nr.: <strong>U-1990</strong></span>
+        </div>
+      </div>
+    </header>
+
+    <main class="page-shell app-view" id="calculatorView">
+      <section class="page-heading">
+        <div class="heading-actions"></div>
+      </section>
+
+      <section class="calculator-layout">
+        <article class="panel screens-panel">
+          <div class="panel-header">
+            <div class="screen-mode-tabs" role="tablist">
+              <button type="button" class="screen-mode-tab active" role="tab">Ekranai</button>
+              <button type="button" class="screen-mode-tab" role="tab">Viadukai</button>
+            </div>
+            <div class="package-filters">
+              <div class="package-btn-wrap">
+                <button type="button" class="package-btn" id="vilniusPackageBtn">
+                  <span class="package-btn-label">Vilniaus paketas</span>
+                  <span class="package-btn-badge">86%</span>
+                </button>
+                <button type="button" class="upsell-compact" id="compactOffer">+940 €</button>
+              </div>
+              <button type="button" class="package-btn">
+                <span class="package-btn-label">Kauno paketas</span>
+                <span class="package-btn-badge">86%</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="package-upsell upsell-header" data-offer>
+            <p>
+              Už dar <strong>+940 €</strong> galite turėti visą Vilniaus paketą.
+              <span class="package-upsell-meta">8 iš 17 ekranų · 8&nbsp;240 € → 9&nbsp;180 €</span>
+            </p>
+            <button type="button" data-apply>Pridėti paketą</button>
+          </div>
+
+          <div class="filters">
+            <label class="search-box">
+              <span aria-hidden="true">⌕</span>
+              <input type="search" placeholder="Ieškoti ekrano ar miesto" readonly />
+            </label>
+            <button type="button" class="select-all">Pasirinkti visus</button>
+            <div class="city-filters">
+              <button class="active" type="button">Vilnius · 17</button>
+              <button type="button">Kaunas · 14</button>
+              <button type="button">Klaipėda · 3</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="screens-table">
+              <thead>
+                <tr>
+                  <th class="screen-col">Ekranas</th>
+                  <th>Parodymai</th>
+                  <th>OTS</th>
+                  <th>Klipo kaina</th>
+                  <th>CPT</th>
+                  <th>Bruto</th>
+                  <th>Nuolaida</th>
+                  <th class="money-col">Kaina</th>
+                </tr>
+              </thead>
+              <tbody id="screensBody"></tbody>
+              <tfoot>
+                <tr>
+                  <td><strong>Viso</strong></td>
+                  <td id="sumImp">48 960</td>
+                  <td id="sumOts">4 210 560</td>
+                  <td>0.188</td>
+                  <td>2.19</td>
+                  <td id="sumGross">45 800,00 €</td>
+                  <td id="avgDisc">80%</td>
+                  <td id="sumNet">9 160,00 €</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div class="package-upsell upsell-table" data-offer>
+            <p>
+              Už dar <strong>+940 €</strong> galite turėti visą Vilniaus paketą.
+              <span class="package-upsell-meta">8 iš 17 ekranų · 8&nbsp;240 € → 9&nbsp;180 €</span>
+            </p>
+            <button type="button" data-apply>Pridėti paketą</button>
+          </div>
+        </article>
+
+        <aside class="panel setup-panel">
+          <div class="panel-header compact">
+            <div>
+              <h2>Išdėstymo informacija</h2>
+              <p>Medi · 14 d.</p>
+            </div>
+          </div>
+          <div class="setup-content">
+            <div class="field">
+              <span class="field-heading-row"><span>Klipo trukmė (s)</span></span>
+              <div class="presets">
+                <button>5</button>
+                <button class="active">10</button>
+                <button>15</button>
+              </div>
+            </div>
+            <div class="field">
+              <div class="presets">
+                <button>Max</button>
+                <button class="active">Medi</button>
+                <button>Min</button>
+                <button>Pikas</button>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </section>
+    </main>
+
+    <footer class="summary-bar" id="calculatorFooter">
+      <div class="summary-inner">
+        <div class="package-upsell upsell-footer" data-offer>
+          <p>
+            Už dar <strong>+940 €</strong> galite turėti visą Vilniaus paketą.
+          </p>
+          <button type="button" data-apply>Pridėti paketą</button>
+        </div>
+        <div class="summary-pricing">
+          <span class="discount-item">Apimties nuolaida: <strong id="volumeDiscount">8%</strong></span>
+          <span class="pricing-separator">•</span>
+          <span class="discount-item">Laikotarpio nuolaida: <strong>2%</strong></span>
+          <span class="pricing-separator">•</span>
+          <span>Viso be PVM: <strong id="grandTotal">8 240,00 €</strong></span>
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      const rows = [
+        { name: "Akropolis △", on: false, net: "1 120,00 €" },
+        { name: "Compensa", on: true, net: "980,00 €" },
+        { name: "Justiniškės", on: true, net: "1 340,00 €" },
+        { name: "Kalvarijų", on: true, net: "1 080,00 €" },
+        { name: "Kareivių", on: true, net: "1 210,00 €" },
+        { name: "Laisvės kelias", on: true, net: "1 460,00 €" },
+        { name: "Mada", on: false, net: "—" },
+        { name: "Narbuto žiedas", on: true, net: "1 090,00 €" },
+        { name: "Nordika", on: false, net: "—" },
+        { name: "Ozas", on: false, net: "—" },
+        { name: "Panorama", on: true, net: "1 180,00 €" },
+        { name: "Pašilaičiai", on: false, net: "—" },
+        { name: "Pilaitė", on: false, net: "—" },
+        { name: "Senukai", on: false, net: "—" },
+        { name: "Spaudos rūmai", on: false, net: "—" },
+        { name: "Ukmergės", on: true, net: "820,00 €" },
+        { name: "Akropolis", on: false, net: "—" },
+      ];
+
+      const body = document.getElementById("screensBody");
+      function renderRows(allOn) {
+        body.innerHTML = rows.map((row) => {
+          const on = allOn || row.on;
+          return `<tr class="${on ? "selected" : "mock-row off"}">
+            <td><span class="mock-check ${on ? "on" : ""}"></span><strong>${row.name}</strong></td>
+            <td>${on ? "6 120" : "—"}</td>
+            <td>${on ? "526 320" : "—"}</td>
+            <td>${on ? "0.188" : "—"}</td>
+            <td>${on ? "2.19" : "—"}</td>
+            <td>${on ? "5 725,00 €" : "—"}</td>
+            <td>${on ? (allOn ? "86%" : "80%") : "—"}</td>
+            <td>${allOn ? (row.on ? row.net : "640,00 €") : row.net}</td>
+          </tr>`;
+        }).join("");
+      }
+      renderRows(false);
+
+      const offerHtml = (delta, from, to, count) => `
+        Už dar <strong>+${delta} €</strong> galite turėti visą Vilniaus paketą.
+        <span class="package-upsell-meta">${count} iš 17 ekranų · ${from} → ${to}</span>
+      `;
+
+      function applyPackage() {
+        document.body.classList.add("package-applied");
+        document.getElementById("vilniusPackageBtn").classList.add("active");
+        document.getElementById("grandTotal").textContent = "9 180,00 €";
+        document.getElementById("volumeDiscount").textContent = "17%";
+        document.getElementById("avgDisc").textContent = "86%";
+        document.getElementById("sumNet").textContent = "11 340,00 €";
+        document.getElementById("sumGross").textContent = "81 000,00 €";
+        renderRows(true);
+      }
+
+      function resetDemo() {
+        document.body.classList.remove("package-applied");
+        document.getElementById("vilniusPackageBtn").classList.remove("active");
+        document.getElementById("grandTotal").textContent = "8 240,00 €";
+        document.getElementById("volumeDiscount").textContent = "8%";
+        document.getElementById("avgDisc").textContent = "80%";
+        document.getElementById("sumNet").textContent = "9 160,00 €";
+        document.getElementById("sumGross").textContent = "45 800,00 €";
+        document.querySelectorAll("[data-offer] p").forEach((el) => {
+          el.innerHTML = offerHtml("940", "8 240 €", "9 180 €", 8);
+        });
+        document.getElementById("compactOffer").textContent = "+940 €";
+        renderRows(false);
+      }
+
+      document.querySelectorAll("[data-apply]").forEach((btn) => {
+        btn.addEventListener("click", applyPackage);
+      });
+      document.getElementById("vilniusPackageBtn").addEventListener("click", applyPackage);
+      document.getElementById("compactOffer").addEventListener("click", applyPackage);
+      document.getElementById("resetDemo").addEventListener("click", resetDemo);
+
+      document.querySelectorAll("[data-placement]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const placement = btn.dataset.placement;
+          document.body.dataset.placement = placement;
+          document.querySelectorAll(".mockup-controls [data-placement]").forEach((el) => {
+            el.classList.toggle("active", el === btn);
+          });
+        });
+      });
+    </script>
+  </body>
+</html>

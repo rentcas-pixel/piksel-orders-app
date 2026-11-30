@@ -3,50 +3,28 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Piksel test orderiai ir skaičiuoklė" />
-    <title>Piksel | Test orderiai</title>
+    <meta name="description" content="Piksel užsakymai ir skaičiuoklė" />
+    <title>Piksel | Skaičiuoklė</title>
+    <link rel="icon" id="appFavicon" type="image/svg+xml" href="/skaiciuokle/favicon.svg?v=20261111-kvadratas" />
+    <meta name="theme-color" id="appThemeColor" content="#1d4ed8" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
     <base href="/skaiciuokle/" />
-    <link rel="stylesheet" href="/skaiciuokle/styles.css?v=20260925-confirmed" />
-    <link rel="preload" href="/skaiciuokle/plan-paint.js?v=20260921-1" as="script" />
-    <link rel="preload" href="/skaiciuokle/screen-catalog.js?v=20260721-photos" as="script" />
-    <link rel="preload" href="/skaiciuokle/app.js?v=20260925-planat" as="script" />
+    <link rel="stylesheet" href="/skaiciuokle/styles.css?v=20261112-info-photo" />
+    <link rel="preload" href="/skaiciuokle/plan-paint.js?v=20261112-juosta" as="script" />
+    <link rel="preload" href="/skaiciuokle/screen-catalog.js?v=20261112-kainos2" as="script" />
+    <link rel="preload" href="/skaiciuokle/app.js?v=20261119-sync" as="script" />
   </head>
   <body>
     <header class="topbar">
       <div class="topbar-inner">
         <div class="topbar-left">
-          <a class="brand" href="#calculator" aria-label="Piksel pradžia">
+          <a class="brand" href="/" aria-label="Orderių sąrašas">
             <img src="/skaiciuokle/assets/piksel-logo.png" alt="Piksel" />
           </a>
         </div>
-        <div class="topbar-meta">
-          <span>Klientas: <strong>X</strong></span>
-          <span class="meta-separator">•</span>
-          <span>Agentūra: <strong>X</strong></span>
-          <span class="meta-separator">•</span>
-          <span class="topbar-campaign-no">Kampanijos Nr.: <strong>U-1990</strong></span>
-          <span class="campaign-confirmed" id="publicCampaignNotice" hidden role="status" title="Planas patvirtintas. Redagavimas užrakintas." aria-label="Planas patvirtintas. Redagavimas užrakintas.">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="m8 12 2.5 2.5L16 9" />
-            </svg>
-            Patvirtinta
-          </span>
-          <span id="publicCampaignNoticeTitle" hidden>Patvirtinta</span>
-          <span id="publicCampaignNoticeText" hidden></span>
-          <button type="button" class="button secondary" id="copyCampaignButton" hidden>Kopijuoti kampaniją</button>
-          <span class="public-campaign-status" id="publicCampaignStatus" hidden>Redaguojama</span>
-        </div>
-      </div>
-    </header>
-
-    <main class="page-shell app-view" id="calculatorView">
-      <section class="page-heading">
         <div class="heading-actions">
-          <button class="button secondary" id="resetButton" hidden>← Grįžti į orderį</button>
           <div class="go-share-link" id="goShareLink">
             <input
               id="goShareLinkInput"
@@ -73,63 +51,93 @@
               <path d="M7 3.75h7.2L19 8.6V20.25H7V3.75z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
               <path d="M14.2 3.75V8.6H19" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
             </svg>
-            <span class="export-button-label">Eksportuoti į Excel</span>
+            <span class="export-button-label">Excel</span>
           </button>
+        </div>
+        <div class="topbar-meta">
+          <span>Klientas: <strong>X</strong></span>
+          <span class="meta-separator">•</span>
+          <span>Agentūra: <strong>X</strong></span>
+          <span class="meta-separator">•</span>
+          <span class="topbar-campaign-no">Kampanijos Nr.: <strong>U-1990</strong></span>
           <button class="button secondary icon-button" id="createOrderButton" type="button" title="Išsaugoti" aria-label="Išsaugoti">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </button>
+          <span class="campaign-confirmed" id="publicCampaignNotice" hidden role="status" title="Planas patvirtintas. Redagavimas užrakintas." aria-label="Planas patvirtintas. Redagavimas užrakintas.">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="m8 12 2.5 2.5L16 9" />
+            </svg>
+            Patvirtinta
+          </span>
+          <span id="publicCampaignNoticeTitle" hidden>Patvirtinta</span>
+          <span id="publicCampaignNoticeText" hidden></span>
+          <button type="button" class="button secondary" id="copyCampaignButton" hidden>Kopijuoti kampaniją</button>
+          <span class="public-campaign-status" id="publicCampaignStatus" hidden>Redaguojama</span>
         </div>
-      </section>
+      </div>
+    </header>
 
+    <main class="page-shell app-view" id="calculatorView">
       <section class="calculator-layout">
         <article class="panel screens-panel">
           <div class="panel-header">
-            <div class="screen-mode-tabs" role="tablist" aria-label="Skaičiuoklės tipas">
-              <button type="button" class="screen-mode-tab active" role="tab" aria-selected="true" data-calc-mode="screens">Ekranai</button>
-              <button type="button" class="screen-mode-tab" role="tab" aria-selected="false" data-calc-mode="viaducts">Viadukai</button>
-            </div>
-            <div class="package-filters" id="packageFilters"></div>
-          </div>
-
-          <div class="filters">
+            <span class="calculator-mode-mark" id="calculatorModeMark" role="img" aria-label="Ekranai" title="Ekranai">
+              <span class="mode-mark-screen">
+                <img id="calculatorModeIcon" src="ikona-ekranas.png" alt="" />
+                <span class="mode-mark-play" aria-hidden="true"></span>
+              </span>
+            </span>
+            <div class="filters">
             <label class="search-box">
               <span aria-hidden="true">⌕</span>
               <input id="searchInput" type="search" placeholder="Ieškoti ekrano ar miesto" />
             </label>
             <button type="button" class="select-all" id="selectAllButton">Pasirinkti visus</button>
-            <div class="city-filters" id="cityFilters"></div>
+            <div class="screen-filter" id="screenFilter">
+              <button type="button" class="screen-filter-btn" id="screenFilterButton" aria-expanded="false" aria-controls="screenFilterMenu">
+                <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.2 3.2h11.6L9.4 8.4v3.3l-2.8 1.3V8.4L2.2 3.2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+                <span>Filtras</span>
+                <span class="screen-filter-badge" id="screenFilterBadge" hidden>1</span>
+              </button>
+              <div class="screen-filter-applied" id="screenFilterApplied"></div>
+              <div class="screen-filter-menu" id="screenFilterMenu" hidden role="dialog" aria-label="Ekranų filtras"></div>
+            </div>
+            <div class="package-filters" id="packageFilters"></div>
+            </div>
           </div>
 
-          <div class="table-wrap">
-            <table class="screens-table">
-              <thead>
-                <tr>
-                  <th class="screen-col">Ekranas</th>
-                  <th>Parodymai</th>
-                  <th>OTS</th>
-                  <th>Klipo kaina</th>
-                  <th>CPT</th>
-                  <th>Bruto</th>
-                  <th>Nuolaida</th>
-                  <th class="money-col">Kaina</th>
-                </tr>
-              </thead>
-              <tbody id="screensTableBody"></tbody>
-              <tfoot id="screensTableFoot" hidden></tfoot>
-            </table>
+          <div class="screens-body">
+            <div class="table-wrap" id="screensTableScroll">
+            <div class="screens-colhead">
+              <table class="screens-table">
+                <thead>
+                  <tr>
+                    <th class="screen-col">Ekranas</th>
+                    <th>Parodymai</th>
+                    <th>OTS</th>
+                    <th>Klipo kaina</th>
+                    <th>CPT</th>
+                    <th>Bruto</th>
+                    <th>Nuolaida</th>
+                    <th class="money-col">Kaina</th>
+                  </tr>
+                </thead>
+              </table>
+            </div>
+            <div id="screensTableBody"></div>
+            <div class="screens-totals-bar">
+              <table class="screens-table">
+                <tfoot id="screensTableFoot" hidden></tfoot>
+              </table>
+            </div>
+            </div>
           </div>
         </article>
 
         <aside class="panel setup-panel">
-          <div class="panel-header compact">
-            <div>
-              <h2>Išdėstymo informacija</h2>
-              <p>Mock duomenų versija</p>
-            </div>
-          </div>
-
           <div class="setup-content">
             <div class="field" id="viaductIntensityField" hidden>
               <div class="duration-select" id="viaductFrequencyControl">
@@ -302,11 +310,8 @@
       </section>
 
       <section class="orders-panel">
-        <div class="test-orders-banner" role="status">
-          Test orderiai — saugoma tik šiame kompiuteryje (localStorage). Į live orderius / PocketBase nerašoma.
-        </div>
         <div class="orders-toolbar">
-          <h1>Test orderiai</h1>
+          <h1>Užsakymai</h1>
           <div class="orders-tools">
             <label class="orders-search">
               <span aria-hidden="true">⌕</span>
@@ -761,11 +766,18 @@
     <div class="modal-backdrop" id="createCampaignModal" hidden>
       <section class="campaign-modal" role="dialog" aria-modal="true" aria-labelledby="createCampaignTitle">
         <div class="campaign-modal-header">
-          <div><h2 id="createCampaignTitle">Naujas test orderis</h2><p>Įrašykite pavadinimą, pasirinkite agentūrą arba klientą, tada tęskite į skaičiuoklę.</p></div>
+          <div><h2 id="createCampaignTitle">Naujas užsakymas</h2><p>Įrašykite pavadinimą, pasirinkite planą ir agentūrą arba klientą.</p></div>
           <button id="closeCampaignModal" type="button" aria-label="Uždaryti">×</button>
         </div>
         <div class="campaign-modal-body">
           <label><span>Pavadinimas</span><input id="newCampaignClient" type="text" placeholder="Pvz. Testinė vasaros kampanija" /></label>
+          <fieldset class="buyer-kind-fieldset">
+            <legend>Planas</legend>
+            <div class="order-plan-tabs" id="orderPlanTabs" role="tablist" aria-label="Planas">
+              <button type="button" class="order-plan-tab active" role="tab" data-order-plan="screens" aria-selected="true">Ekranai</button>
+              <button type="button" class="order-plan-tab" role="tab" data-order-plan="viaducts" aria-selected="false">Viadukai</button>
+            </div>
+          </fieldset>
           <fieldset class="buyer-kind-fieldset">
             <legend>Tipas</legend>
             <div class="buyer-kind-options">
@@ -800,14 +812,12 @@
               <img id="screenDetailImage" alt="" hidden />
               <div class="screen-detail-photo-empty" id="screenDetailPhotoEmpty">Nuotrauka ruošiama</div>
             </div>
-            <div class="screen-detail-map">
-              <iframe id="screenDetailMap" title="Ekrano vieta žemėlapyje" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
-            </div>
           </div>
           <dl class="screen-detail-specs">
             <div><dt>Tipas</dt><dd id="screenDetailType">—</dd></div>
             <div><dt>Parametrai (px)</dt><dd id="screenDetailResolution">—</dd></div>
             <div><dt>Matmenys (m)</dt><dd id="screenDetailDimensions">—</dd></div>
+            <div><dt>Žemėlapis</dt><dd id="screenDetailMapLink">—</dd></div>
           </dl>
           <a class="button primary screen-detail-more" id="screenDetailMore" href="#" target="_blank" rel="noopener noreferrer">Daugiau informacijos</a>
         </div>
@@ -895,11 +905,11 @@
       </section>
     </div>
 
-    <script src="/skaiciuokle/plan-paint.js?v=20260921-1"></script>
+    <script src="/skaiciuokle/plan-paint.js?v=20261112-juosta"></script>
     <script defer src="/skaiciuokle/go-config.js?v=20260721-2"></script>
     <script defer src="/skaiciuokle/supabase-config.js?v=20260720-1"></script>
     <script defer src="/skaiciuokle/supabase-client.js?v=20260720-5"></script>
-    <script defer src="/skaiciuokle/screen-catalog.js?v=20260721-photos"></script>
-    <script defer src="/skaiciuokle/app.js?v=20260925-planat"></script>
+    <script defer src="/skaiciuokle/screen-catalog.js?v=20261112-kainos2"></script>
+    <script defer src="/skaiciuokle/app.js?v=20261119-sync"></script>
   </body>
 </html>
