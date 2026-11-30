@@ -34,8 +34,26 @@ export type PartnerDeliveryStatus = {
   toEmail: string | null;
 };
 
+const TOKEN_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+const TOKEN_LENGTH = 16;
+/** 62 * 4. Baitai nuo šios ribos atmetami, kad simbolių tikimybės būtų lygios. */
+const TOKEN_BYTE_LIMIT = 248;
+
+/**
+ * Tik raidės ir skaičiai. base64url gale palieka „-“ arba „_“,
+ * o Owexx paštas tokį simbolį nukerta nuo paprasto teksto nuorodos.
+ */
 export function createPartnerDeliveryToken(): string {
-  return randomBytes(12).toString('base64url');
+  let token = '';
+  while (token.length < TOKEN_LENGTH) {
+    const bytes = randomBytes(TOKEN_LENGTH);
+    for (const byte of bytes) {
+      if (byte >= TOKEN_BYTE_LIMIT) continue;
+      token += TOKEN_ALPHABET[byte % TOKEN_ALPHABET.length];
+      if (token.length === TOKEN_LENGTH) break;
+    }
+  }
+  return token;
 }
 
 export async function savePartnerDelivery(input: {
@@ -127,7 +145,8 @@ export async function confirmPartnerDeliveryByToken(
       await supabase
         .from('partner_deliveries')
         .update({ confirmed_at: mem.confirmed_at })
-        .eq('token', token);
+        .eq('order_id', mem.order_id)
+        .eq('partner_id', mem.partner_id);
     } catch {
       // ignore
     }
@@ -147,14 +166,18 @@ export async function confirmPartnerDeliveryByToken(
       return existing as PartnerDelivery;
     }
 
-    const { data, error } = await supabase
+    await supabase
       .from('partner_deliveries')
       .update({ confirmed_at: now })
-      .eq('token', token)
+      .eq('order_id', existing.order_id)
+      .eq('partner_id', existing.partner_id);
+
+    const { data } = await supabase
+      .from('partner_deliveries')
       .select('*')
+      .eq('token', token)
       .maybeSingle();
-    if (error || !data) return existing as PartnerDelivery;
-    return data as PartnerDelivery;
+    return (data as PartnerDelivery) || ({ ...existing, confirmed_at: now } as PartnerDelivery);
   } catch {
     return null;
   }
@@ -163,20 +186,29 @@ export async function confirmPartnerDeliveryByToken(
 export async function listPartnerDeliveriesForOrder(
   orderId: string
 ): Promise<PartnerDelivery[]> {
-  const mem = memoryListByOrder(orderId);
+  return listPartnerDeliveriesForOrders([orderId]);
+}
+
+export async function listPartnerDeliveriesForOrders(
+  orderIds: string[]
+): Promise<PartnerDelivery[]> {
+  const ids = [...new Set(orderIds.map((id) => String(id || '').trim()).filter(Boolean))];
+  if (ids.length === 0) return [];
+
+  const mem = ids.flatMap((id) => memoryListByOrder(id));
   try {
     const { data, error } = await supabase
       .from('partner_deliveries')
       .select('*')
-      .eq('order_id', orderId)
+      .in('order_id', ids)
       .order('sent_at', { ascending: false });
     if (!error && data?.length) {
       const byKey = new Map<string, PartnerDelivery>();
       for (const row of data as PartnerDelivery[]) {
-        byKey.set(`${row.partner_id}:${row.stage}`, row);
+        byKey.set(`${row.order_id}:${row.partner_id}:${row.stage}`, row);
       }
       for (const row of mem) {
-        const key = `${row.partner_id}:${row.stage}`;
+        const key = `${row.order_id}:${row.partner_id}:${row.stage}`;
         if (!byKey.has(key)) byKey.set(key, row);
       }
       return [...byKey.values()];

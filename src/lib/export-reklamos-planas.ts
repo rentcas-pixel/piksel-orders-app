@@ -21,17 +21,12 @@ import {
   computePostCampaignShownViews,
   POST_CAMPAIGN_EXPORT_LABEL,
 } from '@/lib/reklamos-planas-post-campaign';
-import {
-  applyFreezePanesInXlsx,
-  downloadXlsxBuffer,
-  embedLogoInXlsx,
-} from '@/lib/xlsx-embed-logo';
+import { downloadXlsxBuffer, embedLogoInXlsx } from '@/lib/xlsx-embed-logo';
 
 export type ReklamosPlanasExportMode = 'standard' | 'post-campaign';
 
 const PIKSEL_LOGO_PATH = '/Piksel-Logotipas-juodas-RGB.jpg';
 const SHEET_NAME = 'Piksel ekranų kainynas';
-
 
 async function loadPikselLogoBuffer(): Promise<ArrayBuffer> {
   // Browser (hub modal): relative public URL
@@ -43,31 +38,16 @@ async function loadPikselLogoBuffer(): Promise<ArrayBuffer> {
     return logoResponse.arrayBuffer();
   }
 
-  // Server (API / Vercel): prefer filesystem, fallback to absolute URL
-  try {
-    const { readFile } = await import('fs/promises');
-    const { join } = await import('path');
-    const filePath = join(process.cwd(), 'public', 'Piksel-Logotipas-juodas-RGB.jpg');
-    const file = await readFile(filePath);
-    return file.buffer.slice(
-      file.byteOffset,
-      file.byteOffset + file.byteLength
-    ) as ArrayBuffer;
-  } catch {
-    // public/ may be absent in serverless bundle
-  }
-
-  const base =
-    process.env.NEXT_PUBLIC_CONFIRM_BASE_URL?.replace(/\/$/, '') ||
-    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '') ||
-    'https://hub.piksel.lt';
-  const logoResponse = await fetch(`${base}${PIKSEL_LOGO_PATH}`);
-  if (!logoResponse.ok) {
-    throw new Error('Nepavyko užkrauti Piksel logotipo');
-  }
-  return logoResponse.arrayBuffer();
+  // Server (API route / scripts): skaitom iš public/
+  const { readFile } = await import('fs/promises');
+  const { join } = await import('path');
+  const filePath = join(process.cwd(), 'public', 'Piksel-Logotipas-juodas-RGB.jpg');
+  const file = await readFile(filePath);
+  return file.buffer.slice(
+    file.byteOffset,
+    file.byteOffset + file.byteLength
+  ) as ArrayBuffer;
 }
-
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Cell = any;
@@ -99,11 +79,7 @@ const COL = {
   Z: 25,
   AA: 26,
   AB: 27,
-  AC: 28,
 } as const;
-
-const PADDING_FIRST_COL = COL.AC;
-const PADDING_LAST_COL = 99; // CV — kaip reference xlsx
 
 const WHITE_COLUMNS = new Set<number>([
   COL.A,
@@ -112,9 +88,6 @@ const WHITE_COLUMNS = new Set<number>([
   COL.T,
   COL.W,
 ]);
-for (let col = PADDING_FIRST_COL; col <= PADDING_LAST_COL; col++) {
-  WHITE_COLUMNS.add(col);
-}
 
 const PIKSEL_ROW = 8;
 const POST_CAMPAIGN_PIKSEL_ROW = 5;
@@ -124,8 +97,13 @@ const POST_CAMPAIGN_LOGO_SIZE_INCHES = {
 } as const;
 const PIKSEL_ROW_HEIGHT = 42;
 const TOP_WHITE_LAST_ROW = 8;
+/**
+ * 48 ekranų katalogas baigiasi 105 eilutėje (10 + 48×2 − 1).
+ * Balta zona nuo 106 uždažo Viso ir apačią. Jei ekranų daugiau,
+ * balta zona prasideda tik po paskutinės duomenų eilutės — kitaip
+ * nauji ekranai netenka rėmelių ir atrodo nušokę po lentele.
+ */
 const FOOTER_WHITE_FIRST_ROW = 106;
-const FOOTER_WHITE_LAST_ROW = 206;
 const MID_WHITE_FIRST_ROW = 34;
 const MID_WHITE_LAST_ROW = 113;
 
@@ -318,22 +296,12 @@ function applyWhiteColumns(
   mode: ReklamosPlanasExportMode = 'standard'
 ) {
   for (let row = 1; row <= lastRow; row++) {
-    for (let col = 0; col <= PADDING_LAST_COL; col++) {
+    for (let col = 0; col <= COL.AB; col++) {
       if (!shouldApplyWhiteColumn(col, mode)) continue;
       const addr = `${colLetter(col)}${row}`;
       const existing = sheet[addr];
-      if (existing) {
-        sheet[addr] = applyWhiteColumnStyle(existing, col);
-      } else {
-        writeCell(
-          sheet,
-          row,
-          col,
-          col === COL.K
-            ? styledCell(' ', { ...whiteColumnStyle, alignment: { horizontal: 'right', vertical: 'center' } })
-            : blankCell(whiteColumnStyle)
-        );
-      }
+      if (!existing) continue;
+      sheet[addr] = applyWhiteColumnStyle(existing, col);
     }
   }
 }
@@ -351,14 +319,11 @@ function applyWhiteRows(
   endRow: number
 ) {
   for (let row = startRow; row <= endRow; row++) {
-    for (let col = 0; col <= PADDING_LAST_COL; col++) {
+    for (let col = 0; col <= COL.AB; col++) {
       const addr = `${colLetter(col)}${row}`;
       const existing = sheet[addr];
-      if (existing) {
-        sheet[addr] = applyWhiteRowStyle(existing);
-      } else {
-        writeCell(sheet, row, col, blankCell(whiteColumnStyle));
-      }
+      if (!existing) continue;
+      sheet[addr] = applyWhiteRowStyle(existing);
     }
   }
 }
@@ -374,11 +339,8 @@ function applyWhiteRange(
     for (let col = startCol; col <= endCol; col++) {
       const addr = `${colLetter(col)}${row}`;
       const existing = sheet[addr];
-      if (existing) {
-        sheet[addr] = applyWhiteRowStyle(existing);
-      } else {
-        writeCell(sheet, row, col, blankCell(whiteColumnStyle));
-      }
+      if (!existing) continue;
+      sheet[addr] = applyWhiteRowStyle(existing);
     }
   }
 }
@@ -641,7 +603,8 @@ function writeScreenPair(
   calc: CampaignCalculator,
   screen: CampaignScreen,
   pairIndex: number,
-  mode: ReklamosPlanasExportMode
+  mode: ReklamosPlanasExportMode,
+  shownViewsByScreenId?: Record<string, number>
 ) {
   const dataRow = DATA_START_ROW + pairIndex * 2;
   const spacerRow = dataRow + 1;
@@ -672,13 +635,14 @@ function writeScreenPair(
   writeCell(sheet, dataRow, COL.F, styledCell(screen.type || '', item));
 
   if (!inactive) {
-    writeCell(sheet, dataRow, COL.H, styledCell(calc.formatFrom, item));
-    writeCell(sheet, dataRow, COL.I, styledCell(calc.formatTo, item));
+    const period = calc.screenPeriod(screen);
+    writeCell(sheet, dataRow, COL.H, styledCell(period.formatFrom, item));
+    writeCell(sheet, dataRow, COL.I, styledCell(period.formatTo, item));
     writeCell(
       sheet,
       dataRow,
       COL.J,
-      styledCell(calc.days, item, { t: 'n', z: '##0' })
+      styledCell(period.days, item, { t: 'n', z: '##0' })
     );
 
     const plannedViews = Math.round(calc.views(screen));
@@ -693,13 +657,17 @@ function writeScreenPair(
     );
 
     if (mode === 'post-campaign') {
-      const shownViews = computePostCampaignShownViews(
-        plannedViews,
-        order.id,
-        screen.id,
-        order.from,
-        order.to
-      );
+      const override = shownViewsByScreenId?.[screen.id];
+      const shownViews =
+        typeof override === 'number' && Number.isFinite(override)
+          ? Math.round(override)
+          : computePostCampaignShownViews(
+              plannedViews,
+              order.id,
+              screen.id,
+              order.from,
+              order.to
+            );
       const difference = computePostCampaignDifference(plannedViews, shownViews);
       writeCell(
         sheet,
@@ -758,23 +726,16 @@ function writeScreenPair(
           z: '#0%',
         })
       );
-      if (useSavedPrice) {
-        writeCell(
-          sheet,
-          dataRow,
-          COL.AB,
-          styledCell(savedPrice, item, { t: 'n', z: '## ###.#0' })
-        );
-      } else {
-        const zAddr = `${colLetter(COL.Z)}${dataRow}`;
-        const aaAddr = `${colLetter(COL.AA)}${dataRow}`;
-        writeCell(sheet, dataRow, COL.AB, {
-          t: 'n',
-          s: clone(item),
-          z: '## ###.#0',
-          f: `${zAddr}*(1-${aaAddr})`,
-        });
-      }
+      const zAddr = `${colLetter(COL.Z)}${dataRow}`;
+      const aaAddr = `${colLetter(COL.AA)}${dataRow}`;
+      const netValue = useSavedPrice ? savedPrice : calc.discountPrice(screen);
+      writeCell(sheet, dataRow, COL.AB, {
+        t: 'n',
+        v: netValue,
+        s: clone(item),
+        z: '## ###.#0',
+        f: `${zAddr}*(1-${aaAddr})`,
+      });
     }
   }
 
@@ -933,10 +894,25 @@ function writeTotals(
   screenPairCount: number
 ) {
   const totals = calc.totals();
-  const isPartnerExport = calc.partnerId != null;
   const firstData = DATA_START_ROW;
   const lastData = firstData + screenPairCount * 2 - 1;
   const totalsRow = lastData + 1;
+  const exportScreens = calc.orderedCatalogScreens.filter(
+    (screen) => !order.hidden_screens?.includes(screen.id)
+  );
+  let abSumValue = 0;
+  let discountSum = 0;
+  let pricedCount = 0;
+  for (const screen of exportScreens) {
+    if (calc.isInactive(screen)) continue;
+    abSumValue += calc.discountPrice(screen);
+    discountSum += screenRowDiscountFraction(order, calc, screen);
+    pricedCount += 1;
+  }
+  const avgDiscount = pricedCount > 0 ? discountSum / pricedCount : 0;
+  const amountFraction = totals.amountDiscount / 100;
+  const periodFraction = totals.periodDiscount / 100;
+  const finalValue = abSumValue * (1 - amountFraction - periodFraction);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const footerStyle: any = clone(tableHeaderStyle);
@@ -952,68 +928,53 @@ function writeTotals(
   writeCell(sheet, totalsRow, COL.T, styledCell('Viso:', footerStyle));
   writeCell(sheet, totalsRow, COL.U, {
     t: 'n',
+    v: totals.views,
     s: clone(footerStyle),
     f: sum(COL.U),
     z: '### ##0',
   });
   writeCell(sheet, totalsRow, COL.V, {
     t: 'n',
+    v: totals.ots,
     s: clone(footerStyle),
     f: sum(COL.V),
     z: '### ##0',
   });
   writeCell(sheet, totalsRow, COL.X, {
     t: 'n',
+    v: totals.clip,
     s: clone(footerStyle),
     f: avg(COL.X),
     z: '#0.000',
   });
   writeCell(sheet, totalsRow, COL.Y, {
     t: 'n',
+    v: totals.cpt,
     s: clone(footerStyle),
     f: avg(COL.Y),
     z: '0.00',
   });
   writeCell(sheet, totalsRow, COL.Z, {
     t: 'n',
+    v: totals.price,
     s: clone(footerStyle),
     f: sum(COL.Z),
     z: '## ###.#0',
   });
   writeCell(sheet, totalsRow, COL.AA, {
     t: 'n',
+    v: avgDiscount,
     s: clone(footerStyle),
     f: avg(COL.AA),
     z: '#0%',
   });
-  if (
-    !isPartnerExport &&
-    typeof order.details_final_price === 'number'
-  ) {
-    writeCell(
-      sheet,
-      totalsRow,
-      COL.AB,
-      styledCell(order.details_final_price, footerStyle, {
-        t: 'n',
-        z: '## ###.#0',
-      })
-    );
-  } else if (isPartnerExport) {
-    writeCell(
-      sheet,
-      totalsRow,
-      COL.AB,
-      styledCell(totals.finalPrice, footerStyle, { t: 'n', z: '## ###.#0' })
-    );
-  } else {
-    writeCell(sheet, totalsRow, COL.AB, {
-      t: 'n',
-      s: clone(footerStyle),
-      f: sum(COL.AB),
-      z: '## ###.#0',
-    });
-  }
+  writeCell(sheet, totalsRow, COL.AB, {
+    t: 'n',
+    v: abSumValue,
+    s: clone(footerStyle),
+    f: sum(COL.AB),
+    z: '## ###.#0',
+  });
 
   const totalsSpacerRow = totalsRow + 1;
   for (const col of TOTALS_MERGE_COLS) {
@@ -1062,31 +1023,13 @@ function writeTotals(
   const abAmount = `${colLetter(COL.AB)}${amountRow}`;
   const abPeriod = `${colLetter(COL.AB)}${periodRow}`;
   writeFooterLabelRow(sheet, finalRow, 'Galutinė Kaina', footerDiscountStyle);
-  if (!isPartnerExport && typeof order.details_total === 'number') {
-    writeCell(
-      sheet,
-      finalRow,
-      COL.AB,
-      styledCell(order.details_total, footerDiscountStyle, {
-        t: 'n',
-        z: '## ###.#0',
-      })
-    );
-  } else if (isPartnerExport) {
-    writeCell(
-      sheet,
-      finalRow,
-      COL.AB,
-      styledCell(totals.total, footerDiscountStyle, { t: 'n', z: '## ###.#0' })
-    );
-  } else {
-    writeCell(sheet, finalRow, COL.AB, {
-      t: 'n',
-      s: clone(footerDiscountStyle),
-      z: '## ###.#0',
-      f: `${abSum}*(1-${abAmount}-${abPeriod})`,
-    });
-  }
+  writeCell(sheet, finalRow, COL.AB, {
+    t: 'n',
+    v: finalValue,
+    s: clone(footerDiscountStyle),
+    z: '## ###.#0',
+    f: `${abSum}*(1-${abAmount}-${abPeriod})`,
+  });
   writeCell(sheet, finalRow + 1, COL.AB, blankCell(footerDiscountStyle));
   sheet['!merges'].push({
     s: { r: finalRow - 1, c: COL.AB },
@@ -1174,7 +1117,8 @@ function applyPostCampaignPaddingColumnWidths(
 function buildWorksheet(
   calc: CampaignCalculator,
   order: CampaignOrderInput,
-  mode: ReklamosPlanasExportMode = 'standard'
+  mode: ReklamosPlanasExportMode = 'standard',
+  shownViewsByScreenId?: Record<string, number>
 ): XLSX.WorkSheet {
   const sheet: XLSX.WorkSheet = {};
 
@@ -1191,7 +1135,7 @@ function buildWorksheet(
   );
 
   exportScreens.forEach((screen, index) => {
-    writeScreenPair(sheet, order, calc, screen, index, mode);
+    writeScreenPair(sheet, order, calc, screen, index, mode, shownViewsByScreenId);
   });
 
   addScreenMerges(sheet, exportScreens.length, mode);
@@ -1219,15 +1163,21 @@ function buildWorksheet(
     mode === 'post-campaign'
       ? DATA_START_ROW + exportScreens.length * 2 + 2
       : DATA_START_ROW + exportScreens.length * 2 + 8;
-  const lastRow = Math.max(contentLastRow, FOOTER_WHITE_LAST_ROW);
-  applyWhiteColumns(sheet, lastRow, mode);
+  applyWhiteColumns(sheet, contentLastRow, mode);
   applyWhiteRows(sheet, 1, TOP_WHITE_LAST_ROW);
   if (mode !== 'post-campaign') {
     applyWhiteRange(sheet, HEADER_ROW, GRID_TITLE_ROW, COL.K, COL.T);
-    applyWhiteRange(sheet, MID_WHITE_FIRST_ROW, MID_WHITE_LAST_ROW, COL.K, COL.T);
+    applyWhiteRange(
+      sheet,
+      MID_WHITE_FIRST_ROW,
+      Math.max(MID_WHITE_LAST_ROW, lastDataRow),
+      COL.K,
+      COL.T
+    );
     ensureRangeBorders(sheet, GRID_TITLE_ROW, GRID_TITLE_ROW, COL.M, COL.S);
   }
-  applyWhiteRows(sheet, FOOTER_WHITE_FIRST_ROW, FOOTER_WHITE_LAST_ROW);
+  const footerWhiteFirstRow = Math.max(FOOTER_WHITE_FIRST_ROW, lastDataRow + 1);
+  applyWhiteRows(sheet, footerWhiteFirstRow, contentLastRow);
 
   const totalsRow = lastDataRow + 1;
   const totalsSpacerRow = totalsRow + 1;
@@ -1262,18 +1212,14 @@ function buildWorksheet(
     customHeight: true,
   } as XLSX.RowInfo;
 
-  sheet['!ref'] = `A1:${colLetter(PADDING_LAST_COL)}${lastRow}`;
-  const colWidths = buildExportColWidths(mode);
-  sheet['!cols'] = [
-    ...colWidths,
-    ...Array.from({ length: PADDING_LAST_COL - PADDING_FIRST_COL + 1 }, () => ({
-      wch: 8.43,
-    })),
-  ];
+  sheet['!ref'] = `A1:${colLetter(COL.AB)}${contentLastRow}`;
+  sheet['!cols'] = buildExportColWidths(mode);
   return sheet;
 }
 
 export const COMBINED_EXPORT_PARTNER_LABEL = 'Bendras';
+
+export type ReklamosPlanasWave = { from: string; to: string };
 
 export interface ExportReklamosPlanasParams {
   order: CampaignOrderInput;
@@ -1283,6 +1229,81 @@ export interface ExportReklamosPlanasParams {
   screens: CampaignScreen[];
   bundles: CampaignBundle[];
   mode?: ReklamosPlanasExportMode;
+  /** Kampanijos bangos — po sheet’ą kiekvienai (Hub dizainas) */
+  waves?: ReklamosPlanasWave[];
+  /** Realūs parodymai (screenId → count), pvz. Panorama iš playerio */
+  shownViewsByScreenId?: Record<string, number>;
+}
+
+function sanitizeExcelSheetName(name: string): string {
+  return String(name || '')
+    .replace(/[:\\/?*\[\]]/g, '-')
+    .trim()
+    .slice(0, 31);
+}
+
+function uniqueExcelSheetName(used: Set<string>, desired: string): string {
+  let name = sanitizeExcelSheetName(desired) || 'Lapas';
+  let n = 2;
+  while (used.has(name.toLowerCase())) {
+    const suffix = ` (${n})`;
+    name = `${sanitizeExcelSheetName(desired).slice(0, Math.max(1, 31 - suffix.length))}${suffix}`;
+    n += 1;
+  }
+  used.add(name.toLowerCase());
+  return name;
+}
+
+function intersectIsoDateRanges(
+  fromA: string,
+  toA: string,
+  fromB: string,
+  toB: string
+): { from: string; to: string } | null {
+  const aFrom = String(fromA || '').trim();
+  const aTo = String(toA || '').trim();
+  const bFrom = String(fromB || '').trim();
+  const bTo = String(toB || '').trim();
+  const from = !aFrom ? bFrom : !bFrom ? aFrom : aFrom > bFrom ? aFrom : bFrom;
+  const to = !aTo ? bTo : !bTo ? aTo : aTo < bTo ? aTo : bTo;
+  if (!from || !to || from > to) return null;
+  return { from, to };
+}
+
+function orderForWave(
+  order: CampaignOrderInput,
+  wave: ReklamosPlanasWave
+): CampaignOrderInput {
+  const waveFrom = String(wave.from || '').trim();
+  const waveTo = String(wave.to || '').trim();
+  const clippedPeriods: NonNullable<CampaignOrderInput['details_screen_periods']> =
+    {};
+  const sourcePeriods = order.details_screen_periods || {};
+  for (const screenId of order.screens || []) {
+    const id = String(screenId);
+    const override = sourcePeriods[id];
+    if (override?.from && override?.to) {
+      const clipped = intersectIsoDateRanges(
+        override.from,
+        override.to,
+        waveFrom,
+        waveTo
+      );
+      if (clipped) clippedPeriods[id] = clipped;
+    }
+  }
+  return {
+    ...order,
+    from: waveFrom,
+    to: waveTo,
+    details_screen_periods: Object.keys(clippedPeriods).length
+      ? clippedPeriods
+      : undefined,
+    // Perskaičiuoti kainas bangai (ne viso envelope locked totals)
+    details_final_price: undefined,
+    details_total: undefined,
+    details_screen_prices: undefined,
+  };
 }
 
 export function buildReklamosPlanasXlsxFilename(
@@ -1301,52 +1322,105 @@ export function buildReklamosPlanasXlsxFilename(
 export async function buildReklamosPlanasXlsxBuffer(
   params: ExportReklamosPlanasParams
 ): Promise<{ buffer: ArrayBuffer; filename: string }> {
-  const { order, partnerId, partnerName, screens, bundles, mode = 'standard' } =
-    params;
-  const calc = createCampaignCalculator(order, screens, bundles, partnerId);
+  const {
+    order,
+    partnerId,
+    partnerName,
+    screens,
+    bundles,
+    mode = 'standard',
+    waves,
+    shownViewsByScreenId,
+  } = params;
 
-  if (calc.hasViaductScreens) {
+  const baseCalc = createCampaignCalculator(order, screens, bundles, partnerId);
+  if (baseCalc.hasViaductScreens) {
     throw new Error('Viadukų užsakymų eksportas dar neįdiegtas — naudokite skaičiuoklę.');
   }
 
-  const sheet = buildWorksheet(calc, order, mode);
   const workbook = XLSX.utils.book_new();
-  const sheetName =
-    mode === 'post-campaign' ? buildPostCampaignSheetName(order) : SHEET_NAME;
-  XLSX.utils.book_append_sheet(workbook, sheet, sheetName);
-  const filename = buildReklamosPlanasXlsxFilename(order, calc, partnerName);
+  const usedNames = new Set<string>();
+  const waveList = (waves || [])
+    .map((wave) => ({
+      from: String(wave.from || '').trim(),
+      to: String(wave.to || '').trim(),
+    }))
+    .filter((wave) => wave.from && wave.to && wave.from <= wave.to);
 
-  const xlsxBuffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
-  const logoBuffer = await loadPikselLogoBuffer();
-  let buffer: ArrayBuffer = xlsxBuffer;
-  if (mode === 'post-campaign') {
-    buffer = await embedLogoInXlsx(xlsxBuffer, logoBuffer, {
-      fromCol: 0,
-      fromRow: 0,
-      toCol: 1,
-      toRow: POST_CAMPAIGN_PIKSEL_ROW,
-      rowHeightPt: SCREEN_PAIR_ROW_HEIGHT,
-      centerExcelRow: POST_CAMPAIGN_PIKSEL_ROW,
-      alignCenterToCol: COL.W,
-      sheetColWidthsFromA: buildExportColWidths('post-campaign').map((col) => col.wch),
-      fixedSizeInches: {
-        width: POST_CAMPAIGN_LOGO_SIZE_INCHES.width,
-        height: POST_CAMPAIGN_LOGO_SIZE_INCHES.height,
-      },
-      placeholderCell: `${colLetter(COL.V)}${POST_CAMPAIGN_PIKSEL_ROW}`,
-    });
+  if (mode === 'post-campaign' || waveList.length === 0) {
+    const calc = baseCalc;
+    const sheet = buildWorksheet(calc, order, mode, shownViewsByScreenId);
+    const sheetName =
+      mode === 'post-campaign'
+        ? uniqueExcelSheetName(usedNames, buildPostCampaignSheetName(order))
+        : uniqueExcelSheetName(
+            usedNames,
+            order.from && order.to
+              ? `${order.from} - ${order.to}`
+              : SHEET_NAME
+          );
+    XLSX.utils.book_append_sheet(workbook, sheet, sheetName);
   } else {
-    buffer = await embedLogoInXlsx(xlsxBuffer, logoBuffer, {
-      fromCol: COL.N,
-      fromRow: PIKSEL_ROW - 1,
-      toCol: COL.R + 1,
-      toRow: PIKSEL_ROW,
-      colWidths: COL_WIDTHS.slice(COL.N, COL.R + 1).map((col) => col.wch),
-      rowHeightPt: PIKSEL_ROW_HEIGHT,
-      placeholderCell: `${colLetter(COL.N)}${PIKSEL_ROW}`,
-    });
+    for (const wave of waveList) {
+      const waveOrder = orderForWave(order, wave);
+      const calc = createCampaignCalculator(
+        waveOrder,
+        screens,
+        bundles,
+        partnerId
+      );
+      const sheet = buildWorksheet(calc, waveOrder, mode, shownViewsByScreenId);
+      const sheetName = uniqueExcelSheetName(
+        usedNames,
+        `${wave.from} - ${wave.to}`
+      );
+      XLSX.utils.book_append_sheet(workbook, sheet, sheetName);
+    }
   }
-  buffer = await applyFreezePanesInXlsx(buffer, HEADER_ROW);
+
+  const filename = buildReklamosPlanasXlsxFilename(order, baseCalc, partnerName);
+  const xlsxBuffer = XLSX.write(workbook, {
+    bookType: 'xlsx',
+    type: 'array',
+    compression: false,
+  });
+  const logoBuffer = await loadPikselLogoBuffer();
+  const buffer =
+    mode === 'post-campaign'
+      ? await embedLogoInXlsx(
+          xlsxBuffer,
+          logoBuffer,
+          {
+            fromCol: 0,
+            fromRow: 0,
+            toCol: 1,
+            toRow: POST_CAMPAIGN_PIKSEL_ROW,
+            rowHeightPt: SCREEN_PAIR_ROW_HEIGHT,
+            centerExcelRow: POST_CAMPAIGN_PIKSEL_ROW,
+            alignCenterToCol: COL.W,
+            sheetColWidthsFromA: buildExportColWidths('post-campaign').map((col) => col.wch),
+            fixedSizeInches: {
+              width: POST_CAMPAIGN_LOGO_SIZE_INCHES.width,
+              height: POST_CAMPAIGN_LOGO_SIZE_INCHES.height,
+            },
+            placeholderCell: `${colLetter(COL.V)}${POST_CAMPAIGN_PIKSEL_ROW}`,
+          },
+          HEADER_ROW
+        )
+      : await embedLogoInXlsx(
+          xlsxBuffer,
+          logoBuffer,
+          {
+            fromCol: COL.N,
+            fromRow: PIKSEL_ROW - 1,
+            toCol: COL.R + 1,
+            toRow: PIKSEL_ROW,
+            colWidths: COL_WIDTHS.slice(COL.N, COL.R + 1).map((col) => col.wch),
+            rowHeightPt: PIKSEL_ROW_HEIGHT,
+            placeholderCell: `${colLetter(COL.N)}${PIKSEL_ROW}`,
+          },
+          HEADER_ROW
+        );
 
   return { buffer, filename };
 }
@@ -1362,7 +1436,6 @@ export async function downloadReklamosPlanasCombined(
   await downloadReklamosPlanas({
     ...params,
     partnerId: null,
-    partnerName: COMBINED_EXPORT_PARTNER_LABEL,
   });
 }
 
@@ -1408,8 +1481,11 @@ function downloadZipBuffer(buffer: ArrayBuffer, filename: string) {
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export async function downloadReklamosPlanasZip(

@@ -9,14 +9,15 @@ import {
 } from '@heroicons/react/24/outline';
 import { downloadReklamosPlanasPostCampaign } from '@/lib/export-reklamos-planas';
 import {
+  barterPlayCampaignIds,
   buildMediaLabelsFromClips,
   buildPikselPostCampaignReportRows,
   formatReportViews,
   liveShownViewsByScreenId,
+  loadOrderPlaySnapshot,
   type PostCampaignScreenReportRow,
 } from '@/lib/post-campaign-report';
 import { POST_CAMPAIGN_EXPORT_LABEL } from '@/lib/reklamos-planas-post-campaign';
-import { fetchCampaignPlays } from '@/lib/player-devices';
 import { loadCampaignExportData } from '@/lib/agency-orders';
 import { listOrderClips } from '@/lib/order-clips';
 import { modalBtnPrimary, modalBtnSecondary } from '@/lib/portal-ui';
@@ -72,18 +73,21 @@ export function OrderAtaskaitaModal({
       setError(null);
       setPlaysHint(null);
       try {
-        const [{ campaignOrder, screens, bundles, fullOrder }, playsResult, clips] =
-          await Promise.all([
-            loadCampaignExportData(order.id),
-            fetchCampaignPlays(order.id),
-            listOrderClips(order.id).catch(() => []),
-          ]);
+        const [{ campaignOrder, screens, bundles, fullOrder }, clips] = await Promise.all([
+          loadCampaignExportData(order.id),
+          listOrderClips(order.id).catch(() => []),
+        ]);
+        const details = (fullOrder as { details?: Order['details'] }).details;
+        const playsResult = await loadOrderPlaySnapshot(
+          order.id,
+          barterPlayCampaignIds(details)
+        );
         const livePlays = playsResult.ok ? playsResult.data || null : null;
         const mediaLabels = buildMediaLabelsFromClips(order.id, clips);
         const nextRows = buildPikselPostCampaignReportRows({
           order: {
             ...campaignOrder,
-            details: (fullOrder as { details?: Order['details'] }).details,
+            details,
           },
           screens,
           bundles,
@@ -105,7 +109,7 @@ export function OrderAtaskaitaModal({
           );
         } else if (liveCount > 0) {
           setPlaysHint(
-            `${liveCount} ekr. su realiais parodymais iš playerio (pvz. Panorama).`
+            `${liveCount} ekr. su realiais parodymais iš grotuvo.`
           );
         } else {
           setPlaysHint(
@@ -158,16 +162,19 @@ export function OrderAtaskaitaModal({
     setExporting(true);
     setError(null);
     try {
-      const [{ campaignOrder, screens, bundles, fullOrder }, playsResult] =
-        await Promise.all([
-          loadCampaignExportData(order.id),
-          fetchCampaignPlays(order.id),
-        ]);
+      const { campaignOrder, screens, bundles, fullOrder } = await loadCampaignExportData(
+        order.id
+      );
+      const details = (fullOrder as { details?: Order['details'] }).details;
+      const playsResult = await loadOrderPlaySnapshot(
+        order.id,
+        barterPlayCampaignIds(details)
+      );
       const livePlays = playsResult.ok ? playsResult.data || null : null;
       const exportRows = buildPikselPostCampaignReportRows({
         order: {
           ...campaignOrder,
-          details: (fullOrder as { details?: Order['details'] }).details,
+          details,
         },
         screens,
         bundles,

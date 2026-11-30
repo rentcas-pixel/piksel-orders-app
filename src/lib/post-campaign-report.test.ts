@@ -4,7 +4,9 @@ import {
   buildMediaLabelsFromClips,
   buildPikselPostCampaignReportRows,
   isPikselCampaignScreen,
+  mergeCampaignPlays,
   orderClipMediaId,
+  preferredScreenForSharedLiveName,
   resolveCampaignScreenIds,
 } from '@/lib/post-campaign-report';
 import { flattenCampaignGrid } from '@/lib/reklamos-planas-grid';
@@ -24,6 +26,27 @@ describe('flattenCampaignGrid', () => {
     const flat = flattenCampaignGrid(days);
     expect(flat).toHaveLength(119);
     expect(flat.every((v) => v === 1)).toBe(true);
+  });
+});
+
+describe('preferredScreenForSharedLiveName', () => {
+  const viaduct = makeScreen({
+    id: '641rcg36nnq3i9x',
+    name: 'Ateities',
+    partner: 'Owexx',
+    viaduct: true,
+  });
+  const piksel = makeScreen({
+    id: 'lt01042ateities',
+    name: 'Ateities',
+    partner: 'Piksel',
+    viaduct: false,
+  });
+
+  it('keeps Piksel 1152 Ateities, not the Owexx viaduct', () => {
+    expect(preferredScreenForSharedLiveName([viaduct, piksel]).id).toBe(
+      'lt01042ateities'
+    );
   });
 });
 
@@ -51,6 +74,20 @@ describe('resolveCampaignScreenIds', () => {
         details: { plan: { screenNames: ['Panorama'] } },
       },
       catalog
+    );
+    expect(ids).toEqual(['0n331qw8r35uiek']);
+  });
+
+  it('does not add every connected player screen', () => {
+    const ids = resolveCampaignScreenIds(
+      {
+        screens: ['0n331qw8r35uiek'],
+        details: { plan: { screenNames: ['Panorama'] } },
+      },
+      [
+        ...catalog,
+        makeScreen({ id: 'lt01042ateities', name: 'Ateities', city: 'Vilnius' }),
+      ]
     );
     expect(ids).toEqual(['0n331qw8r35uiek']);
   });
@@ -190,5 +227,149 @@ describe('buildPikselPostCampaignReportRows', () => {
       { mediaId: mediaA, name: 'banner-a.jpg', shownViews: 60 },
       { mediaId: mediaB, name: 'banner-b.mp4', shownViews: 40 },
     ]);
+  });
+
+  it('does not duplicate Ateities when catalog has Piksel LED and Owexx viaduct', () => {
+    const ateitiesScreens = [
+      makeScreen({
+        id: '641rcg36nnq3i9x',
+        name: 'Ateities',
+        city: 'Vilnius',
+        partner: 'Owexx',
+        viaduct: true,
+        ots: 81,
+      }),
+      makeScreen({
+        id: 'lt01042ateities',
+        name: 'Ateities',
+        city: 'Vilnius',
+        partner: 'Piksel',
+        viaduct: false,
+        ots: 106,
+      }),
+    ];
+    const days = Array.from({ length: 7 }, () => Array(17).fill(true));
+    const campaignOrder = toCampaignOrderInput({
+      id: 'test-mama-jazz',
+      client: 'Mama Jazz',
+      agency: 'Rėminius',
+      invoice_id: '1',
+      viaduct: false,
+      from: '2026-10-30',
+      to: '2026-12-13',
+      screens: ['641rcg36nnq3i9x', 'lt01042ateities'],
+      grid: days,
+      clip_duration: 10,
+      discount: 0,
+      details: {
+        isTest: true,
+        plan: {
+          screenNames: ['Ateities', 'Ateities'],
+          screenRows: [
+            { name: 'Ateities', catalogId: '641rcg36nnq3i9x', impressions: 45930 },
+            { name: 'Ateities', catalogId: 'lt01042ateities', impressions: 45930 },
+          ],
+          grid: days,
+        },
+        live: { screenNames: ['Ateities'] },
+      },
+    });
+
+    const rows = buildPikselPostCampaignReportRows({
+      order: {
+        ...campaignOrder,
+        details: {
+          plan: {
+            screenNames: ['Ateities', 'Ateities'],
+            screenRows: [
+              { name: 'Ateities', catalogId: '641rcg36nnq3i9x', impressions: 45930 },
+              { name: 'Ateities', catalogId: 'lt01042ateities', impressions: 45930 },
+            ],
+          },
+          live: { screenNames: ['Ateities'] },
+        },
+      },
+      screens: ateitiesScreens,
+      bundles: [],
+      livePlays: {
+        campaignId: 'test-mama-jazz',
+        liveScreens: ['ateities'],
+        screens: {
+          ateities: { total: 2, byDay: { '2026-10-30': 2 } },
+        },
+      },
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].screenId).toBe('lt01042ateities');
+    expect(rows[0].source).toBe('live');
+    expect(rows[0].shownViews).toBe(2);
+  });
+
+  it('shows only plan screens and sums barter slice plays', () => {
+    const planScreens = [
+      makeScreen({ id: '59x21n5ytqz55l9', name: 'Justiniškės', city: 'Vilnius', partner: 'Piksel' }),
+      makeScreen({ id: '9e9d2oezptn5ld7', name: 'Mada', city: 'Vilnius', partner: 'Piksel' }),
+      makeScreen({ id: 'lt01041riomerio', name: 'Riomerio', city: 'Vilnius', partner: 'Piksel' }),
+      makeScreen({ id: 'lt01042ateities', name: 'Ateities', city: 'Vilnius', partner: 'Piksel' }),
+    ];
+    const plays = mergeCampaignPlays('test-1793632762180', [
+      {
+        campaignId: 'test-1793632762180',
+        liveScreens: ['ateities', 'justiniškės', 'mada', 'riomerio'],
+        screens: {},
+      },
+      {
+        campaignId: 'barter_test-1793632762180_justiniskes_2026-11-02',
+        liveScreens: ['ateities', 'justiniškės', 'mada', 'riomerio'],
+        screens: { 'justiniškės': { total: 132, byDay: { '2026-11-02': 132 } } },
+      },
+      {
+        campaignId: 'barter_test-1793632762180_mada_2026-11-02',
+        liveScreens: ['ateities', 'justiniškės', 'mada', 'riomerio'],
+        screens: { mada: { total: 141, byDay: { '2026-11-02': 141 } } },
+      },
+    ]);
+    const rows = buildPikselPostCampaignReportRows({
+      order: {
+        id: 'test-1793632762180',
+        client: 'Sargiunas',
+        agency: 'Rmms',
+        invoice_id: '1793632762180',
+        viaduct: false,
+        from: '2026-11-02',
+        to: '2026-11-02',
+        screens: ['59x21n5ytqz55l9', '9e9d2oezptn5ld7', 'lt01041riomerio'],
+        grid: [],
+        clip_duration: 10,
+        viaduct_frequency: 1,
+        discount: 0,
+        details: {
+          plan: {
+            screenNames: ['Justiniškės', 'Mada', 'Riomerio'],
+            screenRows: [
+              { name: 'Justiniškės', catalogId: '59x21n5ytqz55l9', impressions: 0 },
+              { name: 'Mada', catalogId: '9e9d2oezptn5ld7', impressions: 0 },
+              { name: 'Riomerio', catalogId: 'lt01041riomerio', impressions: 0 },
+            ],
+          },
+          barterScreens: [
+            { id: '59x21n5ytqz55l9', name: 'Justiniškės' },
+            { id: '9e9d2oezptn5ld7', name: 'Mada' },
+            { id: 'lt01041riomerio', name: 'Riomerio' },
+          ],
+        },
+      },
+      screens: planScreens,
+      bundles: [],
+      livePlays: plays,
+    });
+
+    expect(rows.map((row) => row.name)).toEqual(['Justiniškės', 'Mada', 'Riomerio']);
+    expect(rows.map((row) => row.shownViews)).toEqual([132, 141, 0]);
+    expect(rows[0].source).toBe('live');
+    expect(rows[2].source).toBe('estimated');
+    expect(plays.screens['justiniškės'].total).toBe(132);
+    expect(plays.screens.mada.total).toBe(141);
   });
 });

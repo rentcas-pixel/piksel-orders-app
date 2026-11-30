@@ -17,19 +17,41 @@ export function useOrderScreenAlerts(
   order: Order | null,
   liveActive: boolean,
   liveSentScreenNames?: string[]
-): NamedScreenAlert[] {
+): { alerts: NamedScreenAlert[]; checked: boolean; screenTotal: number } {
   const [alerts, setAlerts] = useState<NamedScreenAlert[]>([]);
+  /** Kiek mūsų ekranų plane – tas pats skaičius kaip „N iš M ekranų rodo klipą“. */
+  const [screenTotal, setScreenTotal] = useState(0);
+  /** Kuriam užsakymui ekranų būsena jau patikrinta (kol ne – nerodom „viskas gerai“). */
+  const [checkedFor, setCheckedFor] = useState<string | null>(null);
+  const [recheck, setRecheck] = useState(0);
+  const publishedAt = order?.details?.live?.publishedAt;
+
+  // Ką tik išsiuntus ekranai dar nespėja patvirtinti – perskaičiuojam po kelių sekundžių.
+  useEffect(() => {
+    const at = Date.parse(String(publishedAt || ''));
+    if (!Number.isFinite(at)) return;
+    const age = Date.now() - at;
+    const timers = [10_000, 30_000, 90_000]
+      .filter((delay) => delay > age)
+      .map((delay) => window.setTimeout(() => setRecheck((n) => n + 1), delay - age));
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [publishedAt]);
 
   useEffect(() => {
     if (!order?.id) {
       setAlerts([]);
+      setScreenTotal(0);
+      setCheckedFor(null);
       return;
     }
     let cancelled = false;
     void (async () => {
       const [screens, clips, state, monitoring] = await Promise.all([
         resolveOrderClipScreens(order),
-        listOrderClips(order.id),
+        listOrderClips(order.id, undefined, {
+          signPreviews: false,
+          queueMissingUploads: false,
+        }),
         fetchAdminState(),
         fetchMonitoring(),
       ]);
@@ -57,6 +79,8 @@ export function useOrderScreenAlerts(
           client: order.client,
         })
       );
+      setScreenTotal(evaluation.pikselScreens.length);
+      setCheckedFor(order.id);
     })();
     return () => {
       cancelled = true;
@@ -64,11 +88,15 @@ export function useOrderScreenAlerts(
   }, [
     order?.id,
     order?.client,
-    order?.updated,
+    order?.details?.mediaCoverage?.ok,
+    order?.details?.mediaCoverage?.total,
+    order?.details?.live?.status,
     order?.details?.live?.publishedAt,
+    order?.details?.live?.screenNames?.join(','),
     liveActive,
     liveSentScreenNames?.join(','),
+    recheck,
   ]);
 
-  return alerts;
+  return { alerts, checked: !!order?.id && checkedFor === order.id, screenTotal };
 }

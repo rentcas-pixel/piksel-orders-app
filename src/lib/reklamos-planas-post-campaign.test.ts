@@ -3,6 +3,7 @@ import {
   computePostCampaignDifference,
   computePostCampaignShownViews,
   getMonthBoostRange,
+  isCampaignStarted,
   postCampaignShownMultiplier,
 } from '@/lib/reklamos-planas-post-campaign';
 
@@ -59,5 +60,15 @@ describe('computePostCampaignDifference', () => {
   it('returns shown minus planned', () => {
     expect(computePostCampaignDifference(1000, 1150)).toBe(150);
     expect(computePostCampaignDifference(1000, 1000)).toBe(0);
+  });
+});
+
+describe('isCampaignStarted', () => {
+  it('is true when from is today or earlier', () => {
+    expect(isCampaignStarted({ from: '2020-01-01' })).toBe(true);
+  });
+
+  it('is false when from is missing', () => {
+    expect(isCampaignStarted({ from: null })).toBe(false);
   });
 });

@@ -112,3 +112,14 @@ export function isCampaignEnded(order: { to?: string | null }): boolean {
   today.setHours(0, 0, 0, 0);
   return end < today;
 }
+
+/** Transliacija jau prasidėjusi (from ≤ šiandien). */
+export function isCampaignStarted(order: { from?: string | null }): boolean {
+  if (!order.from) return false;
+  const start = parseDateOnlyLocal(order.from);
+  if (!start) return false;
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return start <= today;
+}

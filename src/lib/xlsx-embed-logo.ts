@@ -498,71 +498,117 @@ function buildDrawingXml(placement: LogoPlacement): string {
 </xdr:wsDr>`;
 }
 
+function frozenSheetViewsXml(freezeThroughRow: number): string {
+  const topLeftCell = `A${freezeThroughRow + 1}`;
+  return `<sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane ySplit="${freezeThroughRow}" topLeftCell="${topLeftCell}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="${topLeftCell}" sqref="${topLeftCell}"/></sheetView></sheetViews>`;
+}
+
+function applyFrozenSheetViews(sheetXml: string, freezeThroughRow: number): string {
+  const sheetViews = frozenSheetViewsXml(freezeThroughRow);
+  if (sheetXml.includes('<sheetViews>')) {
+    return sheetXml.replace(/<sheetViews>[\s\S]*?<\/sheetViews>/, sheetViews);
+  }
+  return sheetXml.replace('<dimension ', `${sheetViews}<dimension `);
+}
+
 export async function embedLogoInXlsx(
   xlsxBuffer: ArrayBuffer,
   logoBuffer: ArrayBuffer,
-  anchor: LogoAnchor = { fromCol: 12, fromRow: 7, toCol: 19, toRow: 8 }
+  anchor: LogoAnchor = { fromCol: 12, fromRow: 7, toCol: 19, toRow: 8 },
+  freezeThroughRow?: number
 ): Promise<ArrayBuffer> {
   const { width, height } = readJpegSize(logoBuffer);
   const placement = computeLogoPlacement(anchor, width, height);
   const zip = await JSZip.loadAsync(xlsxBuffer);
 
   zip.file('xl/media/image1.jpeg', logoBuffer);
-  zip.file('xl/drawings/drawing1.xml', buildDrawingXml(placement));
-  zip.file(
-    'xl/drawings/_rels/drawing1.xml.rels',
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.jpeg"/>
-</Relationships>`
-  );
 
-  const relsPath = 'xl/worksheets/_rels/sheet1.xml.rels';
-  const relsFile = zip.file(relsPath);
-  if (!relsFile) {
-    throw new Error('Excel lapo reliacijos nerastos');
-  }
+  const sheetFiles = Object.keys(zip.files)
+    .filter((path) => /^xl\/worksheets\/sheet\d+\.xml$/.test(path))
+    .sort((a, b) => {
+      const na = Number((/sheet(\d+)/.exec(a) || [])[1] || 0);
+      const nb = Number((/sheet(\d+)/.exec(b) || [])[1] || 0);
+      return na - nb;
+    });
 
-  let relsXml = await relsFile.async('string');
-  const drawingRelId = nextRelationshipId(relsXml);
-  relsXml = relsXml.replace(
-    '</Relationships>',
-    `<Relationship Id="${drawingRelId}" Type="${DRAWING_REL_TYPE}" Target="../drawings/drawing1.xml"/></Relationships>`
-  );
-  zip.file(relsPath, relsXml);
-
-  const sheetPath = 'xl/worksheets/sheet1.xml';
-  const sheetFile = zip.file(sheetPath);
-  if (!sheetFile) {
+  if (!sheetFiles.length) {
     throw new Error('Excel lapas nerastas');
   }
 
-  let sheetXml = await sheetFile.async('string');
-  if (anchor.placeholderCell) {
-    const cellRef = anchor.placeholderCell.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    sheetXml = sheetXml.replace(
-      new RegExp(`<c r="${cellRef}"[^/]*\\/>|<c r="${cellRef}"[^>]*>[\\s\\S]*?<\\/c>`),
-      ''
-    );
-  }
-  if (!sheetXml.includes('<drawing ')) {
-    sheetXml = sheetXml.replace(
-      '</worksheet>',
-      `<drawing r:id="${drawingRelId}"/></worksheet>`
-    );
-  }
-  zip.file(sheetPath, sheetXml);
-
-  const contentTypesPath = '[Content_Types].xml';
-  let contentTypes = await zip.file(contentTypesPath)!.async('string');
-  if (!contentTypes.includes('/xl/drawings/drawing1.xml')) {
+  let contentTypes = await zip.file('[Content_Types].xml')!.async('string');
+  if (!contentTypes.includes('Extension="jpeg"') && !contentTypes.includes("Extension='jpeg'")) {
     contentTypes = contentTypes.replace(
       '</Types>',
-      `<Override PartName="/xl/drawings/drawing1.xml" ContentType="${DRAWING_CONTENT_TYPE}"/></Types>`
+      '<Default Extension="jpeg" ContentType="image/jpeg"/></Types>'
     );
-    zip.file(contentTypesPath, contentTypes);
   }
 
+  for (let i = 0; i < sheetFiles.length; i += 1) {
+    const sheetPath = sheetFiles[i];
+    const sheetIndex = Number((/sheet(\d+)/.exec(sheetPath) || [])[1] || i + 1);
+    const drawingPath = `xl/drawings/drawing${sheetIndex}.xml`;
+    const drawingRelsPath = `xl/drawings/_rels/drawing${sheetIndex}.xml.rels`;
+    const relsPath = `xl/worksheets/_rels/sheet${sheetIndex}.xml.rels`;
+
+    zip.file(drawingPath, buildDrawingXml(placement));
+    zip.file(
+      drawingRelsPath,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.jpeg"/>
+</Relationships>`
+    );
+
+    let relsXml = zip.file(relsPath)
+      ? await zip.file(relsPath)!.async('string')
+      : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+</Relationships>`;
+    const drawingRelId = nextRelationshipId(relsXml);
+    if (!relsXml.includes(DRAWING_REL_TYPE)) {
+      relsXml = relsXml.replace(
+        '</Relationships>',
+        `<Relationship Id="${drawingRelId}" Type="${DRAWING_REL_TYPE}" Target="../drawings/drawing${sheetIndex}.xml"/></Relationships>`
+      );
+    }
+    zip.file(relsPath, relsXml);
+
+    const sheetFile = zip.file(sheetPath);
+    if (!sheetFile) continue;
+    let sheetXml = await sheetFile.async('string');
+    if (anchor.placeholderCell) {
+      const cellRef = anchor.placeholderCell.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      sheetXml = sheetXml.replace(
+        new RegExp(`<c r="${cellRef}"[^/]*\\/>|<c r="${cellRef}"[^>]*>[\\s\\S]*?<\\/c>`),
+        ''
+      );
+    }
+    if (!sheetXml.includes('xmlns:r=')) {
+      sheetXml = sheetXml.replace(
+        '<worksheet',
+        '<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+      );
+    }
+    if (!sheetXml.includes('<drawing ')) {
+      sheetXml = sheetXml.replace(
+        '</worksheet>',
+        `<drawing r:id="${drawingRelId}"/></worksheet>`
+      );
+    }
+    if (typeof freezeThroughRow === 'number') {
+      sheetXml = applyFrozenSheetViews(sheetXml, freezeThroughRow);
+    }
+    zip.file(sheetPath, sheetXml);
+
+    if (!contentTypes.includes(`/xl/drawings/drawing${sheetIndex}.xml`)) {
+      contentTypes = contentTypes.replace(
+        '</Types>',
+        `<Override PartName="/xl/drawings/drawing${sheetIndex}.xml" ContentType="${DRAWING_CONTENT_TYPE}"/></Types>`
+      );
+    }
+  }
+
+  zip.file('[Content_Types].xml', contentTypes);
   return zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' });
 }
 
@@ -571,22 +617,22 @@ export async function applyFreezePanesInXlsx(
   freezeThroughRow: number
 ): Promise<ArrayBuffer> {
   const zip = await JSZip.loadAsync(xlsxBuffer);
-  const sheetPath = 'xl/worksheets/sheet1.xml';
-  const sheetFile = zip.file(sheetPath);
-  if (!sheetFile) {
+  const sheetFiles = Object.keys(zip.files).filter((path) =>
+    /^xl\/worksheets\/sheet\d+\.xml$/.test(path)
+  );
+  if (!sheetFiles.length) {
     throw new Error('Excel lapas nerastas');
   }
 
-  const topLeftCell = `A${freezeThroughRow + 1}`;
-  const sheetViews = `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${freezeThroughRow}" topLeftCell="${topLeftCell}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="${topLeftCell}" sqref="${topLeftCell}"/></sheetView></sheetViews>`;
-
-  let sheetXml = await sheetFile.async('string');
-  if (sheetXml.includes('<sheetViews>')) {
-    sheetXml = sheetXml.replace(/<sheetViews>[\s\S]*?<\/sheetViews>/, sheetViews);
-  } else {
-    sheetXml = sheetXml.replace('<dimension ', `${sheetViews}<dimension `);
+  for (const sheetPath of sheetFiles) {
+    const sheetFile = zip.file(sheetPath);
+    if (!sheetFile) continue;
+    const sheetXml = applyFrozenSheetViews(
+      await sheetFile.async('string'),
+      freezeThroughRow
+    );
+    zip.file(sheetPath, sheetXml);
   }
-  zip.file(sheetPath, sheetXml);
 
   return zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' });
 }
@@ -599,6 +645,10 @@ export function downloadXlsxBuffer(buffer: ArrayBuffer, filename: string) {
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  // Chrome numeta atsisiuntimą, jei blob URL panaikinamas iškart po click().
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

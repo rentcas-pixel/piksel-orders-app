@@ -1,3 +1,4 @@
+import { isPikselOwnerLabel } from '@/lib/app-piksel-match';
 import {
   createCampaignCalculator,
   type CampaignBundle,
@@ -8,7 +9,7 @@ import {
   computePostCampaignDifference,
   computePostCampaignShownViews,
 } from '@/lib/reklamos-planas-post-campaign';
-import type { CampaignPlaysSnapshot } from '@/lib/player-devices';
+import { fetchCampaignPlays, type CampaignPlaysSnapshot, type CampaignScreenPlays } from '@/lib/player-devices';
 
 export type PostCampaignClipReportRow = {
   mediaId: string;
@@ -84,12 +85,27 @@ type OrderScreenHints = {
       screenNames?: string[] | null;
       screenRows?: PlanScreenRowHint[] | null;
     } | null;
+    barterScreens?: Array<{ id?: string | null; name?: string | null }> | null;
+    barterPlacements?: Array<{ id?: string | null }> | null;
   } | null;
 };
 
 /** Piksel ekranai — be partnerio ID (partnerių ekranai turi partner lauką). */
 export function isPikselCampaignScreen(screen: CampaignScreen): boolean {
   return !String(screen.partner || '').trim();
+}
+
+/**
+ * Du Ateities kataloge: Owexx viadukas ir Piksel 1152. Playeris siunčia vieną
+ * raktą „ateities“ — Live eilutę paliekam tik Piksel / ne viadukui.
+ */
+export function preferredScreenForSharedLiveName(
+  screens: CampaignScreen[]
+): CampaignScreen {
+  if (screens.length === 1) return screens[0];
+  const pikselOwned = screens.filter((screen) => isPikselOwnerLabel(screen.partner));
+  const pool = pikselOwned.length > 0 ? pikselOwned : screens;
+  return pool.find((screen) => !screen.viaduct) || pool[0];
 }
 
 export function normalizeScreenKey(value: string | null | undefined): string {
@@ -113,12 +129,12 @@ function buildPlannedImpressionsByKey(order: OrderScreenHints): Map<string, numb
 
 /**
  * Test / Live orderiai dažnai turi tik screenNames, ne PB catalog ID.
- * Surenkame ID iš screens, plan.screenRows, vardų ir live plays.
+ * Imame tik plano ekranus. Grotuvo liveScreens yra visi prijungti įrenginiai,
+ * ne šios kampanijos planas.
  */
 export function resolveCampaignScreenIds(
   order: OrderScreenHints,
-  catalog: CampaignScreen[],
-  livePlays?: CampaignPlaysSnapshot | null
+  catalog: CampaignScreen[]
 ): string[] {
   const catalogById = new Map(catalog.map((s) => [s.id, s]));
   const catalogByName = new Map(
@@ -144,13 +160,146 @@ export function resolveCampaignScreenIds(
   }
   for (const name of order.details?.plan?.screenNames || []) addName(name);
   for (const name of order.details?.live?.screenNames || []) addName(name);
-
-  if (livePlays) {
-    for (const key of livePlays.liveScreens || []) addName(key);
-    for (const key of Object.keys(livePlays.screens || {})) addName(key);
+  for (const screen of order.details?.barterScreens || []) {
+    addId(screen.id);
+    addName(screen.name);
   }
 
   return [...ids];
+}
+
+/** Rėmimų parodymai skaičiuojami barter_* gabalo id, ne paties orderio id. */
+export function barterPlayCampaignIds(
+  details: OrderScreenHints['details']
+): string[] {
+  const ids = new Set<string>();
+  for (const placement of details?.barterPlacements || []) {
+    const id = String(placement?.id || '').trim();
+    if (id.startsWith('barter_')) ids.add(id);
+  }
+  return [...ids];
+}
+
+function earlierIso(current: string | null | undefined, next: string | null | undefined): string | null {
+  const left = String(current || '').trim();
+  const right = String(next || '').trim();
+  if (!left) return right || null;
+  if (!right) return left;
+  return left <= right ? left : right;
+}
+
+function laterIso(current: string | null | undefined, next: string | null | undefined): string | null {
+  const left = String(current || '').trim();
+  const right = String(next || '').trim();
+  if (!left) return right || null;
+  if (!right) return left;
+  return left >= right ? left : right;
+}
+
+/** Sudeda orderio ir jo barterio gabalų parodymus pagal ekrano vardą. */
+export function mergeCampaignPlays(
+  campaignId: string,
+  parts: Array<CampaignPlaysSnapshot | null | undefined>
+): CampaignPlaysSnapshot {
+  const screens: Record<string, CampaignScreenPlays> = {};
+  const liveScreens = new Set<string>();
+  for (const part of parts) {
+    if (!part) continue;
+    for (const name of part.liveScreens || []) {
+      const key = String(name || '').trim();
+      if (key) liveScreens.add(key);
+    }
+    for (const [rawKey, entry] of Object.entries(part.screens || {})) {
+      const key = normalizeScreenKey(rawKey);
+      if (!key || !entry) continue;
+      const current = screens[key];
+      if (!current) {
+        screens[key] = {
+          total: Number(entry.total) || 0,
+          byDay: { ...(entry.byDay || {}) },
+          ...(entry.byMedia ? { byMedia: { ...entry.byMedia } } : {}),
+          ...(entry.byMediaFirstPlayAt
+            ? { byMediaFirstPlayAt: { ...entry.byMediaFirstPlayAt } }
+            : {}),
+          firstPlayAt: entry.firstPlayAt || null,
+          lastPlayAt: entry.lastPlayAt || null,
+          ...(entry.events?.length ? { events: [...entry.events] } : {}),
+        };
+        continue;
+      }
+      current.total += Number(entry.total) || 0;
+      for (const [day, count] of Object.entries(entry.byDay || {})) {
+        current.byDay[day] = (Number(current.byDay[day]) || 0) + (Number(count) || 0);
+      }
+      if (entry.byMedia) {
+        current.byMedia = current.byMedia || {};
+        for (const [mediaId, count] of Object.entries(entry.byMedia)) {
+          current.byMedia[mediaId] =
+            (Number(current.byMedia[mediaId]) || 0) + (Number(count) || 0);
+        }
+      }
+      if (entry.byMediaFirstPlayAt) {
+        current.byMediaFirstPlayAt = current.byMediaFirstPlayAt || {};
+        for (const [mediaId, at] of Object.entries(entry.byMediaFirstPlayAt)) {
+          current.byMediaFirstPlayAt[mediaId] = earlierIso(
+            current.byMediaFirstPlayAt[mediaId],
+            at
+          ) || at;
+        }
+      }
+      current.firstPlayAt = earlierIso(current.firstPlayAt, entry.firstPlayAt);
+      current.lastPlayAt = laterIso(current.lastPlayAt, entry.lastPlayAt);
+      if (entry.events?.length) {
+        current.events = [...(current.events || []), ...entry.events].sort((a, b) =>
+          a.at.localeCompare(b.at)
+        );
+      }
+    }
+  }
+  return { campaignId, screens, liveScreens: [...liveScreens] };
+}
+
+export async function loadOrderPlaySnapshot(
+  orderId: string,
+  extraCampaignIds: string[] = []
+): Promise<{ ok: boolean; data?: CampaignPlaysSnapshot; error?: string }> {
+  const ids = [
+    ...new Set(
+      [orderId, ...extraCampaignIds].map((id) => String(id || '').trim()).filter(Boolean)
+    ),
+  ];
+  const results = await Promise.all(ids.map((id) => fetchCampaignPlays(id)));
+  const data = results.flatMap((result) => (result.ok && result.data ? [result.data] : []));
+  if (!data.length) {
+    return results.find((result) => !result.ok) || { ok: false, error: 'Nepavyko gauti parodymų' };
+  }
+  return { ok: true, data: mergeCampaignPlays(orderId, data) };
+}
+
+function planIdentity(order: OrderScreenHints): { ids: Set<string>; names: Set<string> } | null {
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  const addId = (id: string | null | undefined) => {
+    const cleaned = String(id || '').trim();
+    if (cleaned) ids.add(cleaned);
+  };
+  const addName = (name: string | null | undefined) => {
+    const key = normalizeScreenKey(name);
+    if (key) names.add(key);
+  };
+  for (const id of order.screens || []) addId(id);
+  for (const row of order.details?.plan?.screenRows || []) {
+    addId(row.catalogId);
+    addName(row.name);
+  }
+  for (const name of order.details?.plan?.screenNames || []) addName(name);
+  for (const name of order.details?.live?.screenNames || []) addName(name);
+  for (const screen of order.details?.barterScreens || []) {
+    addId(screen.id);
+    addName(screen.name);
+  }
+  if (!ids.size && !names.size) return null;
+  return { ids, names };
 }
 
 function resolvePlannedViews(
@@ -176,30 +325,41 @@ export function buildPikselPostCampaignReportRows(params: {
   mediaLabels?: Record<string, string> | null;
 }): PostCampaignScreenReportRow[] {
   const { order, screens, bundles, livePlays, mediaLabels } = params;
-  const resolvedIds = resolveCampaignScreenIds(order, screens, livePlays);
+  const resolvedIds = resolveCampaignScreenIds(order, screens);
   const orderForCalc: CampaignOrderInput = {
     ...order,
     screens: resolvedIds.length ? resolvedIds : order.screens || [],
   };
   const calc = createCampaignCalculator(orderForCalc, screens, bundles, null);
   const plannedByKey = buildPlannedImpressionsByKey(order);
+  const plan = planIdentity(order);
   const liveKeys = new Set(
-    (livePlays?.liveScreens || []).map((k) => normalizeScreenKey(k))
+    Object.keys(livePlays?.screens || {}).map((key) => normalizeScreenKey(key))
   );
-  for (const key of Object.keys(livePlays?.screens || {})) {
-    liveKeys.add(normalizeScreenKey(key));
-  }
   const catalogByName = new Map(
     screens.map((s) => [normalizeScreenKey(s.name), s])
   );
+
+  const liveNameToScreenId = new Map<string, string>();
+  for (const key of liveKeys) {
+    if (!key) continue;
+    const sameName = calc.orderedAllScreens.filter(
+      (screen) =>
+        !calc.isInactive(screen) && normalizeScreenKey(screen.name) === key
+    );
+    if (sameName.length === 0) continue;
+    liveNameToScreenId.set(key, preferredScreenForSharedLiveName(sameName).id);
+  }
 
   const rows = calc.orderedAllScreens
     .filter((screen) => {
       if (calc.isInactive(screen)) return false;
       const key = normalizeScreenKey(screen.name);
-      // Live playerio ekranus rodom visada (net jei PB partner laukas užpildytas).
-      if (liveKeys.has(key)) return true;
-      return isPikselCampaignScreen(screen);
+      const liveId = liveNameToScreenId.get(key);
+      // Vienas vardas → viena eilutė (Ateities viadukas vs 1152).
+      // Plano ekraną rodome ir tada, kai partnerio laukas užpildytas.
+      if (liveId) return screen.id === liveId;
+      return true;
     })
     .map((screen) => {
       const plannedViews = resolvePlannedViews(
@@ -247,11 +407,12 @@ export function buildPikselPostCampaignReportRows(params: {
       };
     });
 
-  // Jei kataloge nerasta, bet playeris jau skaičiuoja — vis tiek parodyk Live eilutę.
+  // Jei kataloge nerasta, bet šitas planas jau turi parodymus — vis tiek parodyk eilutę.
   const seenKeys = new Set(rows.map((r) => normalizeScreenKey(r.name)));
   for (const [screenKey, entry] of Object.entries(livePlays?.screens || {})) {
     const key = normalizeScreenKey(screenKey);
     if (!key || seenKeys.has(key)) continue;
+    if (plan && !plan.names.has(key)) continue;
     const catalog = catalogByName.get(key);
     const plannedViews = catalog
       ? resolvePlannedViews(0, catalog, plannedByKey)
@@ -270,7 +431,10 @@ export function buildPikselPostCampaignReportRows(params: {
     });
   }
 
-  return rows;
+  if (!plan) return rows;
+  return rows.filter(
+    (row) => plan.ids.has(row.screenId) || plan.names.has(normalizeScreenKey(row.name))
+  );
 }
 
 export function formatReportViews(value: number): string {

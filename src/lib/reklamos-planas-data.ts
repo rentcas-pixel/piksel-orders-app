@@ -1,5 +1,6 @@
 import { CampaignOrderInput, CampaignScreen } from '@/lib/campaign-calculator';
 import { config } from '@/config';
+import { flattenCampaignGrid } from '@/lib/reklamos-planas-grid';
 
 export function buildCalculatorExportUrl(
   orderId: string,
@@ -26,6 +27,7 @@ export function toCampaignOrderInput(
   raw: Record<string, any>
 ): CampaignOrderInput {
   const details = raw.details;
+  const gridSource = raw.grid || details?.plan?.grid || [];
   return {
     id: raw.id,
     client: raw.client || '',
@@ -35,8 +37,8 @@ export function toCampaignOrderInput(
     from: raw.from,
     to: raw.to,
     screens: raw.screens || [],
-    grid: raw.grid || [],
-    clip_duration: raw.clip_duration ?? 10,
+    grid: flattenCampaignGrid(gridSource),
+    clip_duration: raw.clip_duration ?? details?.plan?.clip_duration ?? 10,
     viaduct_frequency: Number(raw.viaduct_frequency) || 1,
     discount: resolveCampaignDiscount(raw),
     on_sale_screens: raw.on_sale_screens,
@@ -50,6 +52,24 @@ export function toCampaignOrderInput(
       details?.screenPrices && typeof details.screenPrices === 'object'
         ? (details.screenPrices as Record<string, number>)
         : undefined,
+    details_screen_periods: (() => {
+      const rows = details?.plan?.screenRows;
+      if (!Array.isArray(rows)) return undefined;
+      const map: Record<string, { from?: string; to?: string; days?: number }> =
+        {};
+      for (const row of rows) {
+        const id = String(row?.catalogId || '').trim();
+        const from = String(row?.from || '').trim();
+        const to = String(row?.to || '').trim();
+        if (!id || !from || !to) continue;
+        map[id] = {
+          from,
+          to,
+          days: typeof row?.days === 'number' ? row.days : undefined,
+        };
+      }
+      return Object.keys(map).length ? map : undefined;
+    })(),
     details_final_price:
       typeof details?.finalPrice === 'number' ? details.finalPrice : undefined,
     details_total: typeof details?.total === 'number' ? details.total : undefined,
@@ -77,8 +97,102 @@ export function toCampaignScreen(
   };
 }
 
+type PlanScreenHint = {
+  catalogId?: string | null;
+  name?: string | null;
+  city?: string | null;
+};
+
+function planScreenKey(name?: string | null, city?: string | null): string {
+  return `${String(city || '').trim().toLocaleLowerCase('lt-LT')}|${String(name || '').trim().toLocaleLowerCase('lt-LT')}`;
+}
+
+/**
+ * Plano ekranai, kurių dar nėra orders.screens (pvz. 4 nauji katalogo ekranai),
+ * ataskaitoje turi gauti datas ir parodymus, ne tuščią eilutę.
+ */
+export function mergePlanScreenIds(
+  selected: string[] | null | undefined,
+  raw: {
+    details?: {
+      plan?: {
+        screenNames?: string[] | null;
+        screenRows?: PlanScreenHint[] | null;
+      } | null;
+    } | null;
+  },
+  catalog: CampaignScreen[]
+): string[] {
+  const ids = new Set(
+    (selected || []).map((id) => String(id || '').trim()).filter(Boolean)
+  );
+  const byId = new Set(catalog.map((screen) => screen.id));
+  const byNameCity = new Map<string, string>();
+  const byName = new Map<string, string[]>();
+  for (const screen of catalog) {
+    const name = screen.name.trim().toLocaleLowerCase('lt-LT');
+    if (!name) continue;
+    const city = (screen.city_display || screen.city || '').trim().toLocaleLowerCase('lt-LT');
+    byNameCity.set(planScreenKey(name, city), screen.id);
+    const list = byName.get(name) || [];
+    list.push(screen.id);
+    byName.set(name, list);
+  }
+
+  const addName = (name?: string | null, city?: string | null) => {
+    const cleaned = String(name || '').trim().toLocaleLowerCase('lt-LT');
+    if (!cleaned) return;
+    const cityKey = String(city || '').trim().toLocaleLowerCase('lt-LT');
+    const exact = cityKey ? byNameCity.get(planScreenKey(cleaned, cityKey)) : undefined;
+    if (exact) {
+      ids.add(exact);
+      return;
+    }
+    const matches = byName.get(cleaned) || [];
+    if (matches.length === 1) ids.add(matches[0]);
+  };
+
+  const plan = raw.details?.plan;
+  for (const row of plan?.screenRows || []) {
+    const id = String(row?.catalogId || '').trim();
+    if (id && byId.has(id)) ids.add(id);
+    else addName(row?.name, row?.city);
+  }
+  for (const name of plan?.screenNames || []) addName(name);
+  return [...ids];
+}
+
+/** ą→a, ū→u ir kitos lietuviškos raidės. Failo vardui, ne lentelės turiniui. */
+function foldToAsciiLetters(value: string): string {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
 function sanitizeFilenamePart(value: string, maxLength = 80): string {
-  return value.replace(/[/\\?*[\]:]/g, '_').slice(0, maxLength);
+  const cleaned = foldToAsciiLetters(value)
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/[/\\?*[\]:]+/g, '_')
+    .replace(/[^\x20-\x7E]/g, '-')
+    .replace(/[<>|"']+/g, '')
+    .replace(/[\s_]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return (cleaned || 'failas').slice(0, maxLength);
+}
+
+export function asciiDownloadFilename(filename: string): string {
+  const ascii = foldToAsciiLetters(filename)
+    .replace(/[^\x20-\x7E]/g, '-')
+    .replace(/"/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return ascii || 'Piksel.xlsx';
+}
+
+export function contentDispositionAttachment(filename: string): string {
+  const ascii = asciiDownloadFilename(filename);
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(ascii)}`;
 }
 
 function formatExportDate(date = new Date()): string {
@@ -116,7 +230,8 @@ export function buildReklamosPlanasFilename(
     date,
   ];
   const owner = ownerName?.trim();
-  if (owner) {
+  // Bendras = visi tiekėjai viename faile — į pavadinimą nededam.
+  if (owner && owner.toLocaleLowerCase('lt-LT') !== 'bendras') {
     parts.push(sanitizeFilenamePart(owner));
   }
   return `${parts.join('-')}.${extension}`;
