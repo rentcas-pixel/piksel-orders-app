@@ -4877,6 +4877,73 @@ function setPublicCampaignMode(campaign) {
   document.querySelector(".topbar-meta span:nth-child(1) strong").textContent = campaign.client_name || campaign.name;
   document.querySelector(".topbar-meta span:nth-child(3) strong").textContent = campaign.agency_name || "—";
   document.querySelector(".topbar-meta span:nth-child(5) strong").textContent = formatCampaignNo(`U-${campaign.order_no}`);
+  void syncAgencyPlanActions(campaign);
+}
+
+const agencyPlanState = { checked: false, isAgency: false, plan: false };
+
+/** Agentūros susidėliotas planas: „Patvirtinti planą →“ ir „← Į portalą“ tik prisijungusiai agentūrai. */
+async function syncAgencyPlanActions(campaign) {
+  const approve = $("#agencyApproveButton");
+  const portal = $("#agencyPortalLink");
+  if (!approve || !portal) return;
+  if (campaign?.created_by_agency === true) agencyPlanState.plan = true;
+  if (!agencyPlanState.plan || !isClientShareView()) {
+    approve.hidden = true;
+    portal.hidden = true;
+    return;
+  }
+  if (!agencyPlanState.checked) {
+    agencyPlanState.checked = true;
+    try {
+      const res = await fetch("/api/agency/me", { cache: "no-store" });
+      agencyPlanState.isAgency = res.ok;
+    } catch {
+      agencyPlanState.isAgency = false;
+    }
+  }
+  portal.hidden = !agencyPlanState.isAgency;
+  approve.hidden = !agencyPlanState.isAgency || publicCampaignState.locked;
+}
+
+async function approveAgencyPlanFromButton() {
+  const button = $("#agencyApproveButton");
+  if (!button || button.disabled || publicCampaignState.locked) return;
+  const orderId = publicCampaignState.orderId;
+  if (!orderId) return showToast("Planas dar neįkeltas — palaukite akimirką");
+  const plan = buildExcelPlan();
+  const selected = plan.screens.filter((screen) => screen.active);
+  if (!selected.length) return showToast("Pirmiausia pasirinkite bent vieną ekraną");
+  const saved = await flushPublicCampaignFromButton();
+  if (!saved) return;
+  const client = publicCampaignState.campaign?.client_name || plan.client || "Planas";
+  const question = [
+    `Patvirtinti planą „${client}“?`,
+    "",
+    `${plan.from} – ${plan.to}`,
+    `${selected.length} ekr. · ${formatMoney.format(Number(plan.total) || 0)} be PVM`,
+    "",
+    "Po patvirtinimo planas užrakinamas. Pakeitimams parašykite Piksel.",
+  ].join("\n");
+  if (!window.confirm(question)) return;
+  button.disabled = true;
+  button.textContent = "Tvirtinama…";
+  try {
+    const res = await fetch(`/api/agency/orders/${encodeURIComponent(orderId)}/approve`, { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    publicCampaignState.locked = true;
+    setPublicCampaignMode({ ...(publicCampaignState.campaign || {}), locked_for_client: true, locked: true, status: "approved" });
+    initializePublicAutosave();
+    renderGrid();
+    renderScreens();
+    showToast("Planas patvirtintas. Piksel gavo pranešimą.");
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : "Nepavyko patvirtinti plano");
+  } finally {
+    button.disabled = false;
+    button.textContent = "Patvirtinti planą →";
+  }
 }
 
 function normalizePublicGrid(grid) {
@@ -7384,6 +7451,7 @@ function bindEvents() {
   $("#createCampaignModal").addEventListener("click", (event) => {
     if (event.target === event.currentTarget) closeCreateCampaignModal();
   });
+  $("#agencyApproveButton")?.addEventListener("click", () => void approveAgencyPlanFromButton());
   $("#orderPlanTabs")?.addEventListener("click", (event) => {
     const button = event.target.closest("[data-order-plan]");
     if (!button) return;

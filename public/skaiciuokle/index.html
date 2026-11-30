@@ -11,10 +11,10 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
     <base href="/skaiciuokle/" />
-    <link rel="stylesheet" href="/skaiciuokle/styles.css?v=20261112-info-photo" />
+    <link rel="stylesheet" href="/skaiciuokle/styles.css?v=20261130-agency-plan" />
     <link rel="preload" href="/skaiciuokle/plan-paint.js?v=20261112-juosta" as="script" />
     <link rel="preload" href="/skaiciuokle/screen-catalog.js?v=20261112-kainos2" as="script" />
-    <link rel="preload" href="/skaiciuokle/app.js?v=20261119-sync" as="script" />
+    <link rel="preload" href="/skaiciuokle/app.js?v=20261130-agency-plan" as="script" />
   </head>
   <body>
     <header class="topbar">
@@ -76,6 +76,8 @@
           <span id="publicCampaignNoticeText" hidden></span>
           <button type="button" class="button secondary" id="copyCampaignButton" hidden>Kopijuoti kampaniją</button>
           <span class="public-campaign-status" id="publicCampaignStatus" hidden>Redaguojama</span>
+          <a class="button secondary agency-plan-action" id="agencyPortalLink" href="/piksel/agency" hidden>← Į portalą</a>
+          <button type="button" class="button agency-plan-action agency-approve" id="agencyApproveButton" hidden>Patvirtinti planą →</button>
         </div>
       </div>
     </header>
@@ -910,6 +912,6 @@
     <script defer src="/skaiciuokle/supabase-config.js?v=20260720-1"></script>
     <script defer src="/skaiciuokle/supabase-client.js?v=20260720-5"></script>
     <script defer src="/skaiciuokle/screen-catalog.js?v=20261112-kainos2"></script>
-    <script defer src="/skaiciuokle/app.js?v=20261119-sync"></script>
+    <script defer src="/skaiciuokle/app.js?v=20261130-agency-plan"></script>
   </body>
 </html>

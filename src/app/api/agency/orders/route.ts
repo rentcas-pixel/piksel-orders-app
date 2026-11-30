@@ -11,8 +11,14 @@ import {
   agencyKeysFor,
   isPlayAgencyPortalRequest,
   loadPlayOrdersForAgencies,
+  invalidatePlayAgencyOrdersCache,
   withPlayAgencyInvoiceIds,
 } from '@/lib/play-agency-portal';
+import { buildAgencyDraftCampaign, buildAgencyDraftOrder } from '@/lib/agency-plan';
+import { listCloudOrders, saveCloudOrder } from '@/lib/play-cloud-store';
+import { generatePlayCampaignToken, normalizePlayPublicCampaign } from '@/lib/play-public-campaigns';
+import { savePlayPublicCampaign } from '@/lib/play-public-campaigns-store';
+import { nextSequentialInvoiceId } from '@/lib/short-order-number';
 
 export const maxDuration = 60;
 
@@ -123,4 +129,65 @@ export async function GET(request: Request) {
   });
 
   return Response.json(result);
+}
+
+/** Agentūra sukuria savo plano juodraštį (tik Play, tik ekranai). */
+export async function POST(request: Request) {
+  const session = await getAgencySession();
+  if (!session) return agencyUnauthorizedResponse();
+  if (!(await isPlayAgencyPortalRequest())) {
+    return Response.json({ error: 'Nerasta' }, { status: 404 });
+  }
+
+  const body = (await request.json().catch(() => null)) as { client?: unknown } | null;
+  const client = String(body?.client ?? '').trim().replace(/\s+/g, ' ');
+  if (!client) return Response.json({ error: 'Įrašykite pavadinimą.' }, { status: 400 });
+  if (client.length > 120) {
+    return Response.json({ error: 'Pavadinimas per ilgas.' }, { status: 400 });
+  }
+
+  try {
+    const existing = (await listCloudOrders()) as Array<{ invoice_id?: string }>;
+    const order = buildAgencyDraftOrder({
+      id: `test-${Date.now()}`,
+      client,
+      agencyName: session.agency.name,
+      invoiceId: nextSequentialInvoiceId(existing.map((item) => item.invoice_id)),
+      createdBy: {
+        agencyId: session.agency.id,
+        agencySlug: session.agency.slug,
+        email: session.user.email ?? '',
+        at: new Date().toISOString(),
+      },
+    });
+
+    const record = normalizePlayPublicCampaign({
+      token: generatePlayCampaignToken(),
+      orderId: order.id,
+      kind: 'test',
+      campaign: buildAgencyDraftCampaign(order),
+      screens: [],
+      status: 'awaiting_approval',
+      locked: false,
+    });
+    if (!record) throw new Error('Nepavyko paruošti plano');
+    const saved = await savePlayPublicCampaign(record);
+
+    await saveCloudOrder({
+      ...order,
+      publicToken: saved.token,
+      details: { ...order.details, publicToken: saved.token },
+    } as unknown as { id: string });
+    invalidatePlayAgencyOrdersCache();
+
+    return Response.json({
+      orderId: order.id,
+      token: saved.token,
+      url: `/campaign/${saved.token}`,
+    });
+  } catch (error) {
+    console.error('POST /api/agency/orders:', error);
+    const message = error instanceof Error ? error.message : 'Nepavyko sukurti užsakymo.';
+    return Response.json({ error: message }, { status: 500 });
+  }
 }

@@ -23,6 +23,11 @@ export async function isPlayAgencyPortalRequest(): Promise<boolean> {
 const ORDERS_TTL_MS = 30_000;
 let ordersCache: { at: number; orders: Order[] } | null = null;
 
+/** Po agentūros pakeitimų – kad sąrašas iškart rodytų naują būseną. */
+export function invalidatePlayAgencyOrdersCache(): void {
+  ordersCache = null;
+}
+
 /** Visi Play užsakymai (be ištrintų). Trumpas cache, kad skirtukų skaičiai nekrautų Supabase kelis kartus. */
 export async function loadPlayOrdersForAgencies(): Promise<Order[]> {
   if (ordersCache && Date.now() - ordersCache.at < ORDERS_TTL_MS) return ordersCache.orders;

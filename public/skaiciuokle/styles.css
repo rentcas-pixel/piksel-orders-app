@@ -3739,3 +3739,10 @@ body.embed-preview .table-wrap {
   pointer-events: auto;
   overflow: auto;
 }
+
+/* Agentūros planas (Play portalas) */
+.agency-plan-action[hidden] { display: none !important; }
+.button.agency-approve { color: #fff; background: #059669; border-color: #059669; font-weight: 600; }
+.button.agency-approve:hover { background: #047857; }
+.button.agency-approve:disabled { opacity: .6; cursor: progress; }
+a.button.agency-plan-action { text-decoration: none; }

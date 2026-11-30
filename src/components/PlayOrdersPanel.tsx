@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { EditOrderModal } from '@/components/EditOrderModal';
+import { AgencyApprovalToast } from '@/components/AgencyApprovalToast';
 import { InvoiceModal } from '@/components/InvoiceModal';
 import { OrdersTable } from '@/components/OrdersTable';
 import { PortalFiltersBar } from '@/components/PortalFiltersBar';
@@ -288,6 +289,13 @@ export function PlayOrdersPanel() {
         onLocalInvoiceToggle={handleLocalInvoiceToggle}
         onGenerateInvoice={(order) => void handleGenerateInvoice(order)}
         onEditOrder={(order) => setEditing(order as TestOrder)}
+      />
+      <AgencyApprovalToast
+        orders={orders}
+        onOpen={(orderId) => {
+          const order = getTestOrder(orderId);
+          if (order) setEditing(order);
+        }}
       />
 
       {createOpen && (

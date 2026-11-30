@@ -11,6 +11,8 @@ import {
   getPlayPublicCampaignByOrderId,
   savePlayPublicCampaign,
 } from '@/lib/play-public-campaigns-store';
+import { enforceScreensOnlyCampaign, withoutViaductScreens } from '@/lib/agency-plan';
+import { syncAgencyPlanOrder, viaductScreenIds } from '@/lib/agency-plan-server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -85,10 +87,18 @@ export async function PUT(request: Request, context: RouteContext) {
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return NextResponse.json({ error: 'Netinkamas JSON' }, { status: 400 });
 
+  const agencyPlan = existing.campaign?.created_by_agency === true;
+  let campaign = (body.campaign ?? existing.campaign) as Record<string, unknown>;
+  let screens = (body.screens ?? existing.screens) as Array<Record<string, unknown>>;
+  if (agencyPlan) {
+    // Agentūros planas – tik ekranai, net jei naršyklė atsiųstų viadukus.
+    campaign = enforceScreensOnlyCampaign(campaign && typeof campaign === 'object' ? campaign : {});
+    screens = withoutViaductScreens(Array.isArray(screens) ? screens : [], await viaductScreenIds());
+  }
   const next = normalizePlayPublicCampaign({
     ...existing,
-    campaign: body.campaign ?? existing.campaign,
-    screens: body.screens ?? existing.screens,
+    campaign,
+    screens,
     status: existing.status,
     locked: existing.locked,
   });
@@ -101,6 +111,15 @@ export async function PUT(request: Request, context: RouteContext) {
     const message = error instanceof Error ? error.message : 'Nepavyko įrašyti nuorodos';
     console.error('play-campaigns PUT save:', error);
     return NextResponse.json({ error: message }, { status: 500 });
+  }
+
+  if (agencyPlan) {
+    // Play užsakymas atnaujinamas iškart – agentūros sąrašas rodo naują kainą ir datas.
+    try {
+      await syncAgencyPlanOrder(saved);
+    } catch (error) {
+      console.error('play-campaigns PUT agency order sync:', error);
+    }
   }
 
   return NextResponse.json({

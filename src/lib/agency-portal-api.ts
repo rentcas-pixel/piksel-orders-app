@@ -92,3 +92,14 @@ export async function agencyLogout(): Promise<void> {
   const supabase = createSupabaseBrowserClient();
   await supabase.auth.signOut();
 }
+
+/** Play portale – agentūra sukuria savo plano juodraštį. Grąžina skaičiuoklės nuorodą. */
+export async function createAgencyPlan(client: string): Promise<{ orderId: string; token: string; url: string }> {
+  return parseJson(
+    await fetch('/api/agency/orders', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client }),
+    })
+  );
+}

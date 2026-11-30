@@ -25,6 +25,7 @@ import { readInvoiceStatusField, resolveBillingContext } from '@/lib/invoice-mon
 import { fetchAgencyInvoices, fetchAgencyOrders } from '@/lib/agency-portal-api';
 import { AGENCY_INVOICE_ID_FIELD } from '@/lib/play-agency-orders';
 import { isViaductOrder } from '@/lib/viaduct-order';
+import { isAgencyCreatedOrder } from '@/lib/agency-plan';
 
 /** Play portale serveris prideda naujausios agentūros sąskaitos ID. */
 function agencyInvoiceIdOf(order: Order): string {
@@ -252,7 +253,7 @@ export function AgencyOrdersTable({
   const formatPrice = (price: number) =>
     new Intl.NumberFormat('lt-LT', { style: 'currency', currency: 'EUR' }).format(price);
 
-  const getStatusBadge = (approved: boolean) => (
+  const getStatusBadge = (approved: boolean, draft = false) => (
     <span
       className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
         approved
@@ -260,7 +261,7 @@ export function AgencyOrdersTable({
           : 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200'
       }`}
     >
-      {approved ? 'Patvirtinta' : 'Nepatvirtinta'}
+      {approved ? 'Patvirtinta' : draft ? 'Juodraštis' : 'Nepatvirtinta'}
     </span>
   );
 
@@ -417,6 +418,11 @@ export function AgencyOrdersTable({
                     )}
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="truncate">{order.client}</span>
+                      {isAgencyCreatedOrder(order) && (
+                        <span className="inline-flex shrink-0 items-center rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
+                          Jūsų planas
+                        </span>
+                      )}
                       {hasNonContinuousBilling(order) && <BillingGapsIndicator />}
                       {order.is_spec_order && <OrderSpecIndicator />}
                     </div>
@@ -424,7 +430,7 @@ export function AgencyOrdersTable({
                   <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">
                     {order.invoice_id}
                   </td>
-                  <td className="px-4 py-3">{getStatusBadge(order.approved)}</td>
+                  <td className="px-4 py-3">{getStatusBadge(order.approved, isAgencyCreatedOrder(order))}</td>
                   <td className="px-4 py-3">{getMediaBadge(order)}</td>
                   <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">
                     {formatDate(order.from)}

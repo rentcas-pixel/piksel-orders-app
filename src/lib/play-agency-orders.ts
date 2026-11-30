@@ -3,6 +3,7 @@ import type { AgencyListFilters, AgencyPeriodCounts, AgencyPeriodTab } from '@/l
 import { billingPeriodsFromOrder, orderMatchesPeriodTab } from '@/lib/order-billing-periods';
 import { paginateItems } from '@/lib/order-period-tabs';
 import { isStaleUnapprovedOrder, resolveListMonthYear } from '@/lib/orders-filters';
+import { isAgencyCreatedOrder } from '@/lib/agency-plan';
 import type { Order } from '@/types';
 
 /**
@@ -125,7 +126,9 @@ export function filterPlayAgencyOrders<T extends Order>(orders: T[], params: Pla
       return false;
     }
 
-    if (filters.status === 'taip' && !order.approved) return false;
+    // Agentūros juodraštis matomas visada – kad nepasimestų už filtro „Patvirtinta“.
+    const agencyDraft = !order.approved && isAgencyCreatedOrder(order);
+    if (filters.status === 'taip' && !order.approved && !agencyDraft) return false;
     if (filters.status === 'ne' && order.approved) return false;
 
     if (client && !textIncludes(order.client, client)) return false;
@@ -137,7 +140,7 @@ export function filterPlayAgencyOrders<T extends Order>(orders: T[], params: Pla
       if (!orderMatchesPeriodTab(order, periodTab, periods, referenceDate)) return false;
     }
 
-    if (!filters.showStaleUnapproved && isStaleUnapprovedOrder(order)) return false;
+    if (!filters.showStaleUnapproved && !agencyDraft && isStaleUnapprovedOrder(order)) return false;
 
     return true;
   });

@@ -1,9 +1,9 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
-import { ArrowRightOnRectangleIcon, CalendarDaysIcon, CameraIcon, DocumentTextIcon, TableCellsIcon } from '@heroicons/react/24/outline';
+import { ArrowRightOnRectangleIcon, CalendarDaysIcon, CameraIcon, DocumentTextIcon, PlusIcon, TableCellsIcon } from '@heroicons/react/24/outline';
 import { useDebounce, useDebouncedSearchQuery } from '@/hooks/useDebounce';
 import { AgencyInvoicesPanel } from '@/components/agency/AgencyInvoicesPanel';
 import { AgencyPhotoPanel } from '@/components/agency/AgencyPhotoPanel';
@@ -11,6 +11,8 @@ import { AgencyOrdersTable } from '@/components/agency/AgencyOrdersTable';
 import { AgencyOrdersCalendar } from '@/components/agency/AgencyOrdersCalendar';
 import { EditOrderModal } from '@/components/EditOrderModal';
 import { AgencySearchFilters } from '@/components/agency/AgencySearchFilters';
+import { AgencyCreatePlanModal } from '@/components/agency/AgencyCreatePlanModal';
+import { agencyPlanDraftUrl } from '@/lib/agency-plan';
 import { type AgencyListFilters, type AgencyPeriodTab, type AgencyViewMode } from '@/lib/agency-orders';
 import { agencyLogout, AgencyNoLinkError, fetchAgencyInvoices, fetchAgencyMe } from '@/lib/agency-portal-api';
 import { getClientAgencyPaths } from '@/lib/agency-portal-paths';
@@ -35,6 +37,17 @@ function AgencyPortalContent() {
   const router = useRouter();
   const playSandbox = usePlaySandboxEnabled();
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const closeCreate = useCallback(() => setCreateOpen(false), []);
+  /** Agentūros juodraštis atsidaro skaičiuoklėje, kiti – užsakymo lange. */
+  const openOrder = useCallback((order: Order) => {
+    const draftUrl = agencyPlanDraftUrl(order);
+    if (draftUrl) {
+      window.location.href = draftUrl;
+      return;
+    }
+    setSelectedOrder(order);
+  }, []);
   const [agency, setAgency] = useState<string | null>(null);
   const [agencySlug, setAgencySlug] = useState<string | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
@@ -156,8 +169,9 @@ function AgencyPortalContent() {
       </header>
 
       <main className="container mx-auto px-4 py-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <nav
-          className="mb-4 inline-flex rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 p-1"
+          className="inline-flex rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 p-1"
           aria-label="Agentūros navigacija"
         >
           {agencyViewTabs.map(({ id, label, icon: Icon }) => {
@@ -186,6 +200,17 @@ function AgencyPortalContent() {
             );
           })}
         </nav>
+        {playSandbox ? (
+          <button
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-100"
+          >
+            <PlusIcon className="h-4 w-4" />
+            Sukurti
+          </button>
+        ) : null}
+        </div>
 
         {tab === 'invoices' ? (
           <AgencyInvoicesPanel agency={agency} portalMode />
@@ -213,7 +238,7 @@ function AgencyPortalContent() {
                 searchQuery={debouncedSearch}
                 filters={debouncedFilters}
                 periodTab={periodTab}
-                onOrderClick={setSelectedOrder}
+                onOrderClick={openOrder}
                 portalMode
               />
             ) : (
@@ -221,13 +246,15 @@ function AgencyPortalContent() {
                 agency={agency}
                 searchQuery={debouncedSearch}
                 filters={debouncedFilters}
-                onOrderClick={setSelectedOrder}
+                onOrderClick={openOrder}
                 portalMode
               />
             )}
           </>
         )}
       </main>
+
+      <AgencyCreatePlanModal agency={agency ?? ''} open={createOpen} onClose={closeCreate} />
 
       <EditOrderModal
         order={selectedOrder}

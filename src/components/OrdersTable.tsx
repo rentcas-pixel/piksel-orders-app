@@ -42,6 +42,7 @@ import {
 import { LiveNotPressedAlertMark } from '@/components/LiveNotPressedAlertMark';
 import { OrderNumber } from '@/components/OrderNumber';
 import { isViaductOrder } from '@/lib/viaduct-order';
+import { agencyPlanApproval, isAgencyCreatedOrder } from '@/lib/agency-plan';
 import {
   computeOrderPlanMediaCoverage,
   evaluateOrderClips,
@@ -1542,6 +1543,14 @@ export function OrdersTable({
                   {order.client}
                 </span>
                 {shouldShowLiveNotPressedAlert(order) && <LiveNotPressedAlertMark />}
+                {isAgencyCreatedOrder(order) && (
+                  <span
+                    className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-violet-100 text-[11px] font-bold text-violet-800 dark:bg-violet-950/60 dark:text-violet-200"
+                    title={agencyPlanApproval(order) ? 'Planą susidėliojo ir patvirtino agentūra' : 'Planą dėlioja agentūra'}
+                  >
+                    A
+                  </span>
+                )}
                 {order.details?.barter === true && (
                   <span
                     className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-violet-100 text-[11px] font-bold text-violet-800 dark:bg-violet-950/60 dark:text-violet-200"
