@@ -28,6 +28,7 @@ export const PLAY_AGENCY_ORDER_FIELDS = [
   'invoice_issued',
   'updated',
   'viaduct',
+  'intensity',
   'screens',
   'details',
   'billingPeriods',

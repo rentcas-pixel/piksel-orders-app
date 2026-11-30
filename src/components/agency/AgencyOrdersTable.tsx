@@ -24,6 +24,7 @@ import { resolveListMonthYear } from '@/lib/orders-filters';
 import { readInvoiceStatusField, resolveBillingContext } from '@/lib/invoice-month-status';
 import { fetchAgencyInvoices, fetchAgencyOrders } from '@/lib/agency-portal-api';
 import { AGENCY_INVOICE_ID_FIELD } from '@/lib/play-agency-orders';
+import { isViaductOrder } from '@/lib/viaduct-order';
 
 /** Play portale serveris prideda naujausios agentūros sąskaitos ID. */
 function agencyInvoiceIdOf(order: Order): string {
@@ -409,6 +410,11 @@ export function AgencyOrdersTable({
                   className="hover:bg-blue-50 dark:hover:bg-blue-950/30 cursor-pointer transition-colors"
                 >
                   <td className="px-4 py-3 text-sm font-medium text-gray-900 dark:text-white">
+                    {isViaductOrder(order) && (
+                      <div className="mb-0.5 truncate text-xs font-medium text-blue-600 dark:text-blue-400">
+                        Viadukai
+                      </div>
+                    )}
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="truncate">{order.client}</span>
                       {hasNonContinuousBilling(order) && <BillingGapsIndicator />}
