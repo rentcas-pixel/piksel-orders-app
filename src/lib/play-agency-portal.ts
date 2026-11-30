@@ -3,11 +3,13 @@ import type { AgencyRecord } from '@/lib/agency-auth';
 import { getLinkedOrderIdsForInvoice } from '@/lib/agency-invoice-match';
 import { listCloudOrders } from '@/lib/play-cloud-store';
 import {
+  attachAgencyInvoiceIds,
   buildPlayAgencyKeys,
   collectPlayAgencyOrderIds,
   playInvoiceBelongsToAgency,
   playOrderBelongsToAgency,
 } from '@/lib/play-agency-orders';
+import { isInvoiceListable } from '@/lib/invoice-utils';
 import { isPlaySandboxHost } from '@/lib/play-sandbox-paths';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import type { Invoice, Order } from '@/types';
@@ -46,9 +48,10 @@ export function playOrderVisibleToAgency(
   return playOrderBelongsToAgency(order.agency, agencyKeysFor(agency));
 }
 
-export async function listPlayAgencyInvoices(
+/** Agentūros sąskaitos + sąskaitų eilutės (bendroms sąskaitoms). */
+async function loadPlayAgencyInvoiceData(
   agency: Pick<AgencyRecord, 'name' | 'pocketbase_values'>
-): Promise<Invoice[]> {
+): Promise<{ invoices: Invoice[]; linesByInvoice: Map<string, string[]> }> {
   const supabase = createSupabaseAdminClient();
   const [orders, invoicesResult, linesResult] = await Promise.all([
     loadPlayOrdersForAgencies(),
@@ -68,12 +71,31 @@ export async function listPlayAgencyInvoices(
     linesByInvoice.set(line.invoice_id, list);
   }
 
-  return ((invoicesResult.data ?? []) as Invoice[]).filter((invoice) =>
-    playInvoiceBelongsToAgency(
-      invoice,
-      getLinkedOrderIdsForInvoice(invoice, linesByInvoice),
-      agencyOrderIds,
-      keys
-    )
+  const invoices = ((invoicesResult.data ?? []) as Invoice[]).filter(
+    (invoice) =>
+      isInvoiceListable(invoice) &&
+      playInvoiceBelongsToAgency(
+        invoice,
+        getLinkedOrderIdsForInvoice(invoice, linesByInvoice),
+        agencyOrderIds,
+        keys
+      )
   );
+  return { invoices, linesByInvoice };
+}
+
+export async function listPlayAgencyInvoices(
+  agency: Pick<AgencyRecord, 'name' | 'pocketbase_values'>
+): Promise<Invoice[]> {
+  return (await loadPlayAgencyInvoiceData(agency)).invoices;
+}
+
+/** Sąrašo puslapio užsakymams – ar yra sąskaita ir kurią atsisiųsti. */
+export async function withPlayAgencyInvoiceIds(
+  orders: Order[],
+  agency: Pick<AgencyRecord, 'name' | 'pocketbase_values'>
+): Promise<Order[]> {
+  if (orders.length === 0) return orders;
+  const { invoices, linesByInvoice } = await loadPlayAgencyInvoiceData(agency);
+  return attachAgencyInvoiceIds(orders, invoices, linesByInvoice);
 }

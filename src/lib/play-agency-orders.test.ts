@@ -170,3 +170,25 @@ describe('play agency invoices', () => {
     expect(playInvoiceBelongsToAgency({ order_id: 'x', buyer_name: 'Open Media UAB' }, [], ids, open)).toBe(false);
   });
 });
+
+describe('agency invoice ids on list rows', () => {
+  it('links Play id, Hub original id and combined lines, picking the newest', async () => {
+    const { attachAgencyInvoiceIds } = await import('@/lib/play-agency-orders');
+    const rows = [
+      order({ id: 'test-1' }),
+      order({ id: 'test-hub-5848', details: { hubOrderId: 'pb5848' } } as Partial<Order> & { id: string }),
+      order({ id: 'test-3' }),
+      order({ id: 'test-4' }),
+    ];
+    const invoices = [
+      { id: 'inv-old', order_id: 'test-1', invoice_date: '2026-09-01' },
+      { id: 'inv-new', order_id: 'test-1', invoice_date: '2026-10-01' },
+      { id: 'inv-hub', order_id: 'pb5848', invoice_date: '2026-10-30' },
+      { id: 'inv-comb', order_id: 'combined-x', invoice_date: '2026-11-01' },
+    ];
+    const lines = new Map([['inv-comb', ['test-3']]]);
+    const result = attachAgencyInvoiceIds(rows, invoices, lines) as Array<Order & { agency_invoice_id?: string }>;
+    expect(result.map((r) => r.agency_invoice_id)).toEqual(['inv-new', 'inv-hub', 'inv-comb', undefined]);
+    expect(result.map((r) => r.invoice_issued)).toEqual([true, true, true, false]);
+  });
+});

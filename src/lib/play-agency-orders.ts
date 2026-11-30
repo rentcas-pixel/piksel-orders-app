@@ -218,3 +218,44 @@ export function playInvoiceBelongsToAgency(
   if (linkedOrderIds.some((id) => agencyOrderIds.has(id))) return true;
   return playOrderBelongsToAgency(invoice.buyer_name, agencyKeys);
 }
+
+/** Laukas, kuriuo serveris pažymi užsakymo naujausią agentūrai matomą sąskaitą. */
+export const AGENCY_INVOICE_ID_FIELD = 'agency_invoice_id';
+
+type InvoiceRef = { id: string; order_id: string; invoice_date?: string | null };
+
+/**
+ * Prie sąrašo užsakymų prideda naujausios sąskaitos ID (`agency_invoice_id`) ir
+ * `invoice_issued`. Sąskaita priskiriama pagal Play ID, Hub originalo ID
+ * (`details.hubOrderId`) arba bendros sąskaitos eilutes.
+ * `invoices` turi būti jau atrinktos agentūrai.
+ */
+export function attachAgencyInvoiceIds<T extends Order>(
+  orders: T[],
+  invoices: InvoiceRef[],
+  linesByInvoice: Map<string, string[]>
+): T[] {
+  const latestByOrderId = new Map<string, InvoiceRef>();
+  const remember = (orderId: string, invoice: InvoiceRef) => {
+    const current = latestByOrderId.get(orderId);
+    if (!current || String(invoice.invoice_date ?? '') > String(current.invoice_date ?? '')) {
+      latestByOrderId.set(orderId, invoice);
+    }
+  };
+  for (const invoice of invoices) {
+    remember(invoice.order_id, invoice);
+    for (const orderId of linesByInvoice.get(invoice.id) ?? []) remember(orderId, invoice);
+  }
+
+  return orders.map((order) => {
+    const hubOrderId = String(order.details?.hubOrderId ?? '').trim();
+    const candidates = [order.id, hubOrderId]
+      .filter(Boolean)
+      .map((id) => latestByOrderId.get(id))
+      .filter((invoice): invoice is InvoiceRef => !!invoice)
+      .sort((a, b) => String(b.invoice_date ?? '').localeCompare(String(a.invoice_date ?? '')));
+    const invoice = candidates[0];
+    if (!invoice) return { ...order, invoice_issued: false };
+    return { ...order, invoice_issued: true, [AGENCY_INVOICE_ID_FIELD]: invoice.id };
+  });
+}

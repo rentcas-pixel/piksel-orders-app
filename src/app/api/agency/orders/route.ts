@@ -11,6 +11,7 @@ import {
   agencyKeysFor,
   isPlayAgencyPortalRequest,
   loadPlayOrdersForAgencies,
+  withPlayAgencyInvoiceIds,
 } from '@/lib/play-agency-portal';
 
 export const maxDuration = 60;
@@ -67,17 +68,19 @@ export async function GET(request: Request) {
         })
       );
     }
-    return Response.json(
-      listPlayAgencyOrdersPage(orders, {
-        agencyKeys,
-        searchQuery,
-        filters,
-        periodTab,
-        page: safePage,
-        perPage: safePerPage,
-        sort,
-      })
-    );
+    const pageResult = listPlayAgencyOrdersPage(orders, {
+      agencyKeys,
+      searchQuery,
+      filters,
+      periodTab,
+      page: safePage,
+      perPage: safePerPage,
+      sort,
+    });
+    return Response.json({
+      ...pageResult,
+      items: await withPlayAgencyInvoiceIds(pageResult.items, session.agency),
+    });
   }
 
   if (mode === 'calendar') {

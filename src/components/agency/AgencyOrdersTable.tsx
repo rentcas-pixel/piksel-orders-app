@@ -22,7 +22,13 @@ import {
 } from '@/lib/agency-orders';
 import { resolveListMonthYear } from '@/lib/orders-filters';
 import { readInvoiceStatusField, resolveBillingContext } from '@/lib/invoice-month-status';
-import { fetchAgencyOrders } from '@/lib/agency-portal-api';
+import { fetchAgencyInvoices, fetchAgencyOrders } from '@/lib/agency-portal-api';
+import { AGENCY_INVOICE_ID_FIELD } from '@/lib/play-agency-orders';
+
+/** Play portale serveris prideda naujausios agentūros sąskaitos ID. */
+function agencyInvoiceIdOf(order: Order): string {
+  return String((order as unknown as Record<string, unknown>)[AGENCY_INVOICE_ID_FIELD] ?? '').trim();
+}
 
 interface AgencyOrdersTableProps {
   agency: string;
@@ -207,7 +213,7 @@ export function AgencyOrdersTable({
           format(new Date(o.to), 'yyyy-MM-dd'),
           o.final_price ?? 0,
           o.approved
-            ? (readInvoiceStatusField(o, exportStatuses[o.id], 'invoice_issued') ? 'Taip' : 'Ne')
+            ? (agencyInvoiceIdOf(o) || readInvoiceStatusField(o, exportStatuses[o.id], 'invoice_issued') ? 'Taip' : 'Ne')
             : '—',
         ]),
       ];
@@ -258,6 +264,7 @@ export function AgencyOrdersTable({
   );
 
   const getInvoiceIssued = (order: Order) =>
+    !!agencyInvoiceIdOf(order) ||
     readInvoiceStatusField(order, invoiceStatuses[order.id], 'invoice_issued');
 
   const handleInvoiceIconClick = async (event: MouseEvent, order: Order) => {
@@ -266,8 +273,10 @@ export function AgencyOrdersTable({
 
     setDownloadingOrderId(order.id);
     try {
-      const invoices = await InvoiceService.getByOrderId(order.id);
-      const invoice = invoices.find(isInvoiceListable);
+      const agencyInvoiceId = agencyInvoiceIdOf(order);
+      const invoice = agencyInvoiceId
+        ? (await fetchAgencyInvoices()).find((item) => item.id === agencyInvoiceId)
+        : (await InvoiceService.getByOrderId(order.id)).find(isInvoiceListable);
       if (!invoice) {
         alert('Sąskaita nerasta');
         return;
