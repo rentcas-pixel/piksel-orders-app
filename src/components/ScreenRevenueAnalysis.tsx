@@ -5,6 +5,9 @@ import { ArrowDownTrayIcon } from '@heroicons/react/24/outline';
 import { Order } from '@/types';
 import { PocketBaseService } from '@/lib/pocketbase';
 import { calculateScreenRevenuesForPeriod, getDaysInRange, resolveRevenueAnalysisPeriod } from '@/lib/screen-revenue';
+import { playScreenRevenueInputs } from '@/lib/play-screen-revenue';
+import { syncTestOrdersFromCloud } from '@/lib/test-orders';
+import { enrichScreensFromCatalog } from '@/lib/order-clips';
 import { format } from 'date-fns';
 import { downloadExcel } from '@/lib/export-excel';
 import { resolveListMonthYear } from '@/lib/orders-filters';
@@ -30,15 +33,35 @@ function formatRevenuePeriodTitle(month: string, year: string): string {
 }
 
 const REVENUE_CACHE_TTL = 5 * 60 * 1000; // 5 min
-const revenueCache = new Map<string, { revenues: ReturnType<typeof calculateScreenRevenuesForPeriod>; expires: number }>();
+const revenueCache = new Map<
+  string,
+  {
+    revenues: ReturnType<typeof calculateScreenRevenuesForPeriod>;
+    ownerByScreenId: Record<string, string>;
+    expires: number;
+  }
+>();
+
+function ownerOptionsFrom(ownerByScreenId: Record<string, string>): Array<{ id: string; name: string }> {
+  return Array.from(new Set(Object.values(ownerByScreenId)))
+    .sort((a, b) => a.localeCompare(b, 'lt-LT'))
+    .map((name) => ({ id: name, name }));
+}
 
 interface ScreenRevenueAnalysisProps {
   filters: { month: string; year: string; status: string };
   onEditOrder?: (order: Order) => void;
   refreshKey?: number; // Kai pasikeičia – išvalo cache ir perkrauna
+  /** hub = PocketBase užsakymai; play = play.piksel.lt užsakymai (tas pats skaičiavimas). */
+  source?: 'hub' | 'play';
 }
 
-export function ScreenRevenueAnalysis({ filters, onEditOrder, refreshKey }: ScreenRevenueAnalysisProps) {
+export function ScreenRevenueAnalysis({
+  filters,
+  onEditOrder,
+  refreshKey,
+  source = 'hub',
+}: ScreenRevenueAnalysisProps) {
   const [loading, setLoading] = useState(true);
   const [revenues, setRevenues] = useState<ReturnType<typeof calculateScreenRevenuesForPeriod>>([]);
   const [expandedScreen, setExpandedScreen] = useState<string | null>(null);
@@ -103,10 +126,12 @@ export function ScreenRevenueAnalysis({ filters, onEditOrder, refreshKey }: Scre
   }, [filteredRevenues, ownerByScreenId, resolvedPeriod.month, resolvedPeriod.year]);
 
   const fetchData = useCallback(async () => {
-    const cacheKey = `${resolvedPeriod.month || 'all'}-${resolvedPeriod.year}`;
+    const cacheKey = `${source}-${resolvedPeriod.month || 'all'}-${resolvedPeriod.year}`;
     const cached = revenueCache.get(cacheKey);
     if (cached && cached.expires > Date.now()) {
       setRevenues(cached.revenues);
+      setOwnerByScreenId(cached.ownerByScreenId);
+      setOwnerOptions(ownerOptionsFrom(cached.ownerByScreenId));
       setLoading(false);
       return;
     }
@@ -115,6 +140,45 @@ export function ScreenRevenueAnalysis({ filters, onEditOrder, refreshKey }: Scre
     abortRef.current = new AbortController();
     setLoading(true);
     try {
+      if (source === 'play') {
+        const allOrders = await syncTestOrdersFromCloud();
+        const input = playScreenRevenueInputs(allOrders, analysisPeriod);
+        const calculated = calculateScreenRevenuesForPeriod(input.orders, input.screenNames, analysisPeriod);
+        // Owner — iš play ekranų katalogo (kaip Klipų tabe), plano owner tik atsarginis.
+        const enriched = await enrichScreensFromCatalog(
+          calculated.map((revenue) => {
+            const screen = input.screenNames[revenue.screenId];
+            const planOwner = input.ownerByScreenId[revenue.screenId];
+            return {
+              id: revenue.screenId,
+              name: screen?.name || revenue.screenName,
+              city: screen?.city,
+              type: screen?.type,
+              resolution: screen?.resolution,
+              owner: planOwner && planOwner !== 'Nepriskirtas' ? planOwner : null,
+            };
+          })
+        ).catch(() => null);
+        const catalogOwnerById = new Map(
+          (enriched || []).map((screen) => [String(screen.id || ''), String(screen.owner || '').trim()])
+        );
+        const nextOwnerByScreenId: Record<string, string> = {};
+        for (const revenue of calculated) {
+          nextOwnerByScreenId[revenue.screenId] =
+            catalogOwnerById.get(revenue.screenId) ||
+            input.ownerByScreenId[revenue.screenId] ||
+            'Nepriskirtas';
+        }
+        setRevenues(calculated);
+        setOwnerByScreenId(nextOwnerByScreenId);
+        setOwnerOptions(ownerOptionsFrom(nextOwnerByScreenId));
+        revenueCache.set(cacheKey, {
+          revenues: calculated,
+          ownerByScreenId: nextOwnerByScreenId,
+          expires: Date.now() + REVENUE_CACHE_TTL,
+        });
+        return;
+      }
       const filterParts = [
         'approved=true',
         `(from<="${analysisPeriod.endDate}" && to>="${analysisPeriod.startDate}")`,
@@ -144,14 +208,14 @@ export function ScreenRevenueAnalysis({ filters, onEditOrder, refreshKey }: Scre
           ? partnerNameById.get(partnerId) || 'Nežinomas owner'
           : 'Nepriskirtas';
       }
-      const nextOwnerOptions = Array.from(new Set(Object.values(nextOwnerByScreenId)))
-        .sort((a, b) => a.localeCompare(b, 'lt-LT'))
-        .map((name) => ({ id: name, name }));
-
       setRevenues(calculated);
       setOwnerByScreenId(nextOwnerByScreenId);
-      setOwnerOptions(nextOwnerOptions);
-      revenueCache.set(cacheKey, { revenues: calculated, expires: Date.now() + REVENUE_CACHE_TTL });
+      setOwnerOptions(ownerOptionsFrom(nextOwnerByScreenId));
+      revenueCache.set(cacheKey, {
+        revenues: calculated,
+        ownerByScreenId: nextOwnerByScreenId,
+        expires: Date.now() + REVENUE_CACHE_TTL,
+      });
     } catch {
       setRevenues([]);
       setOwnerByScreenId({});
@@ -159,7 +223,7 @@ export function ScreenRevenueAnalysis({ filters, onEditOrder, refreshKey }: Scre
     } finally {
       setLoading(false);
     }
-  }, [analysisPeriod, resolvedPeriod.month, resolvedPeriod.year]);
+  }, [analysisPeriod, resolvedPeriod.month, resolvedPeriod.year, source]);
 
   useEffect(() => {
     if (selectedOwner && !ownerOptions.some((o) => o.id === selectedOwner)) {

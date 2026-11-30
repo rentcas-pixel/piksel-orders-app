@@ -70,6 +70,7 @@ export function OrdersSearchFilters({
           filters={filters}
           onFiltersChange={onFiltersChange}
           showMonthYear={viewMode === 'list'}
+          showDateRange={viewMode === 'list'}
         />
       </div>
     </div>

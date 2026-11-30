@@ -1,10 +1,16 @@
 export type AppTab = 'orders' | 'invoices' | 'bank' | 'revenue' | 'partners' | 'agencies' | 'analytics' | 'latest';
 
-export type LatestSubTab = 'approved' | 'unapproved';
+export type LatestSubTab = 'approved' | 'unapproved' | 'piksel-approved' | 'piksel-unapproved';
 
 export const LATEST_SUB_TABS: { value: LatestSubTab; label: string }[] = [
   { value: 'approved', label: 'Patvirtinti' },
   { value: 'unapproved', label: 'Nepatvirtinti' },
+];
+
+/** Tik play: užsakymai su Piksel ekranais, suma — Piksel dalis. */
+export const LATEST_PIKSEL_SUB_TABS: { value: LatestSubTab; label: string }[] = [
+  { value: 'piksel-approved', label: 'Piksel patvirtinti' },
+  { value: 'piksel-unapproved', label: 'Piksel nepatvirtinti' },
 ];
 
 export type InvoicesSubTab = 'issued' | 'received' | 'balance' | 'clients';
@@ -89,6 +95,15 @@ export const ADMIN_ONLY_INVOICES_SUB_TABS: InvoicesSubTab[] = ['received', 'bala
 
 export interface AppBreadcrumbSegment {
   label: string;
+}
+
+export function appTabHref(tab: AppTab): string {
+  return tab === 'orders' ? '/' : `/?tab=${tab}`;
+}
+
+export function parseAppTab(value: string | null | undefined): AppTab | null {
+  if (!value) return null;
+  return APP_TABS.includes(value as AppTab) ? (value as AppTab) : null;
 }
 
 export function getAppBreadcrumb(

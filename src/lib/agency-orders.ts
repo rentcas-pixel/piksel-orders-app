@@ -17,7 +17,12 @@ import {
   PERIOD_TAB_ORDER_FIELDS,
   type OrderListPeriodTab,
 } from '@/lib/order-period-tabs';
-import { toCampaignOrderInput, toCampaignScreen } from '@/lib/reklamos-planas-data';
+import {
+  mergePlanScreenIds,
+  toCampaignOrderInput,
+  toCampaignScreen,
+} from '@/lib/reklamos-planas-data';
+import { playCloudOrderForExport } from '@/lib/play-cloud-export';
 import { agencyMatchesFilter, getCanonicalAgencyLabel } from '@/lib/agency-names';
 import { SupabaseService } from '@/lib/supabase-service';
 import type { Order } from '@/types';
@@ -325,7 +330,58 @@ export function computeCityOts(
   return result;
 }
 
-export async function loadCampaignExportData(orderId: string) {
+async function fetchPlayCloudOrder(orderId: string): Promise<Record<string, unknown>> {
+  const response = await fetch(`/api/play-cloud/orders/${encodeURIComponent(orderId)}`, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    throw new Error('Play užsakymas nerastas.');
+  }
+  const order = (await response.json()) as Record<string, unknown>;
+  if (!order || typeof order !== 'object') {
+    throw new Error('Play užsakymas nerastas.');
+  }
+  return order;
+}
+
+async function fetchPlayCatalogScreens(): Promise<CampaignScreen[]> {
+  const response = await fetch('/api/play-screen-catalog');
+  if (!response.ok) return [];
+  const rows = (await response.json()) as unknown;
+  if (!Array.isArray(rows)) return [];
+    return rows.map((row, index) => {
+      const screen = row as Record<string, unknown>;
+      return toCampaignScreen({
+        ...screen,
+        parameters: screen.dimensions,
+        price: screen.price_by_avg_views_per_day || screen.price || {},
+        partner: screen.owner,
+        priority: rows.length - index,
+      });
+    });
+}
+
+export async function loadCampaignExportData(
+  orderId: string,
+  _fallbackOrder?: Order | null
+) {
+  if (String(orderId).startsWith('test-')) {
+    const cloud = playCloudOrderForExport(await fetchPlayCloudOrder(orderId));
+    const screens = await fetchPlayCatalogScreens();
+    if (!screens.length) {
+      throw new Error('Nepavyko nuskaityti play ekranų katalogo.');
+    }
+    const campaignOrder = toCampaignOrderInput(cloud);
+    campaignOrder.screens = mergePlanScreenIds(campaignOrder.screens, cloud, screens);
+    return {
+      campaignOrder,
+      screens,
+      bundles: [],
+      fullOrder: cloud,
+    };
+  }
+
   const fullOrder = await PocketBaseService.getOrder(orderId);
   const [screenRecords, bundles] = await Promise.all([
     PocketBaseService.getCampaignScreens(!!fullOrder.viaduct),
@@ -336,6 +392,18 @@ export async function loadCampaignExportData(orderId: string) {
   );
   const screens = screenRecords.map((r) =>
     toCampaignScreen(r as Record<string, unknown>)
+  );
+  campaignOrder.screens = mergePlanScreenIds(
+    campaignOrder.screens,
+    fullOrder as {
+      details?: {
+        plan?: {
+          screenNames?: string[];
+          screenRows?: Array<{ catalogId?: string; name?: string; city?: string }>;
+        };
+      };
+    },
+    screens
   );
   return { campaignOrder, screens, bundles, fullOrder };
 }

@@ -29,6 +29,45 @@ export interface Order {
     periodDiscount?: number;
     /** Test orderiai — niekada nerodyti live sąraše / nerašyti kaip live */
     isTest?: boolean;
+    /**
+     * Barteris: datos ir Piksel ekranai, be savo valandų tinklo.
+     * Vietą grotuve perskaičiuoja Live ir naktinis patikrinimas.
+     */
+    barter?: boolean;
+    /** Sutarta suma. 0 leidžiama. */
+    barterPrice?: number;
+    barterScreens?: Array<{
+      id: string;
+      name: string;
+      city?: string;
+      type?: string;
+      resolution?: string;
+    }>;
+    /** Grotuvui išsiųsti gabalai: vienas ekranas ir periodas su vienodu savaitės tinkleliu. */
+    barterPlacements?: Array<{
+      id: string;
+      orderId: string;
+      screen: string;
+      from: string;
+      to: string;
+      grid: boolean[][];
+    }>;
+    /** Skaičiuoklės vardai, kurių grotuvo ekranuose nėra. Jų valandos neliečiamos. */
+    barterUnmatchedScreens?: string[];
+    /** Jau grotuve esantis klipas. Pakartotinis siuntimas failo nebekelia. */
+    barterMedia?: Array<{
+      id: string;
+      path: string;
+      kind: string;
+      width?: number;
+      height?: number;
+      duration?: number;
+      screenNames?: string[];
+    }>;
+    /** Play: sukurta čia. Hub: importuota iš Hub užsakymo. */
+    origin?: 'play' | 'hub';
+    /** PocketBase orders.id, kai origin=hub */
+    hubOrderId?: string;
     /** Play viešos kliento nuorodos tokenas */
     publicToken?: string;
     /** Viešo plano kampanijos bangos. */
@@ -90,6 +129,8 @@ export interface Order {
       viewsPerHour?: number;
       days?: number;
       viaduct?: boolean;
+      /** Skaičiuoklės planas: ekranai arba viadukai. */
+      mode?: 'screens' | 'viaducts';
       viaductFrequency?: number;
       screenNames?: string[];
       screenRows?: Array<{

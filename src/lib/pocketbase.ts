@@ -135,7 +135,9 @@ export class PocketBaseService {
     const specPriceMap = await SupabaseService.getOrderSpecPriceMap(items.map((o: Order) => o.id));
 
     return {
-      items: normalizeOrders(items, specPriceMap),
+      items: normalizeOrders(items, specPriceMap).filter(
+        (order) => !(order.details as { isTest?: boolean } | undefined)?.isTest && !String(order.id).startsWith('test-')
+      ),
       totalItems: response.totalItems || 0,
       totalPages: response.totalPages || 0,
     };
@@ -198,6 +200,9 @@ export class PocketBaseService {
   }
 
   static async updateOrder(id: string, data: Partial<Order>): Promise<Order> {
+    if (String(id).startsWith('test-')) {
+      throw new Error('Test orderių negalima rašyti į PocketBase (live).');
+    }
     const updated = await this.makeRequestWithRetry(`/records/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(data),
@@ -207,6 +212,9 @@ export class PocketBaseService {
   }
 
   static async deleteOrder(id: string): Promise<void> {
+    if (String(id).startsWith('test-')) {
+      throw new Error('Test orderių negalima trinti per PocketBase (live).');
+    }
     await this.makeRequestWithRetry(`/records/${id}`, {
       method: 'DELETE',
     });

@@ -52,6 +52,8 @@ const AGENCY_CANONICAL: Record<string, string> = {
   omg: 'OMG',
   omd: 'OMD',
   mbd: 'MBD',
+  ddb: 'DDB',
+  mccann: 'McCann',
   dentsu: 'Dentsu',
   carat: 'Carat',
   mediacom: 'Mediacom',
@@ -60,6 +62,7 @@ const AGENCY_CANONICAL: Record<string, string> = {
   'arena media': 'Arena Media',
   havas: 'Havas Media',
   'havas media': 'Havas Media',
+  inspired: 'Inspired',
   'publicis groupe': 'Publicis Groupe',
   open: 'Open',
 };

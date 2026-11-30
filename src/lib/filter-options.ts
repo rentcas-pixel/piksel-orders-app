@@ -25,10 +25,18 @@ export const yearFilterOptions: FilterOption[] = Array.from({ length: 5 }, (_, i
   return { value: String(y), label: String(y) };
 });
 
+export const statusTabs: FilterOption[] = [
+  { value: '', label: 'Visi' },
+  { value: 'taip', label: 'Patvirtinta' },
+  { value: 'ne', label: 'Nepatvirtinta' },
+  { value: 'live', label: 'Ekranuose' },
+];
+
 export const statusFilterOptions: FilterOption[] = [
   { value: '', label: 'Visi statusai' },
   { value: 'taip', label: 'Patvirtinta' },
   { value: 'ne', label: 'Nepatvirtinta' },
+  { value: 'live', label: 'Ekranuose' },
 ];
 
 export const mediaFilterOptions: FilterOption[] = [
@@ -43,15 +51,9 @@ export const invoiceFilterOptions: FilterOption[] = [
   { value: 'false', label: 'Sąskaita neišrašyta' },
 ];
 
-export const statusTabs: FilterOption[] = [
-  { value: '', label: 'Visi' },
-  { value: 'taip', label: 'Patvirtinta' },
-  { value: 'ne', label: 'Nepatvirtinta' },
-];
-
 export function getYearTabOptions(referenceDate = new Date()): FilterOption[] {
   const current = referenceDate.getFullYear();
-  return [current, current - 1, current - 2].map((y) => ({
+  return [current + 1, current, current - 1, current - 2].map((y) => ({
     value: String(y),
     label: String(y),
   }));

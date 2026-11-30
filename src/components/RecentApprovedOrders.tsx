@@ -2,15 +2,23 @@
 
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { FilterTabGroup } from '@/components/FilterTabGroup';
+import { PortalSearchField } from '@/components/PortalSearchField';
+import { useDebounce } from '@/hooks/useDebounce';
 import { Order } from '@/types';
 import { PocketBaseService } from '@/lib/pocketbase';
 import { SupabaseService } from '@/lib/supabase-service';
-import { LATEST_SUB_TABS, type LatestSubTab } from '@/lib/app-navigation';
+import {
+  LATEST_PIKSEL_SUB_TABS,
+  LATEST_SUB_TABS,
+  type LatestSubTab,
+} from '@/lib/app-navigation';
 import { staleUnapprovedCutoffIso } from '@/lib/orders-filters';
 import {
   formatVilniusDateLabel,
   getVilniusDateKey,
 } from '@/lib/vilnius-date';
+import { isViaductOrder } from '@/lib/viaduct-order';
+import { listTestOrders, syncTestOrdersFromCloud } from '@/lib/test-orders';
 import {
   portalCardClass,
   portalExportBtnClass,
@@ -21,9 +29,13 @@ import {
   portalToolbarClass,
 } from '@/lib/portal-ui';
 
+type LatestSource = 'hub' | 'play';
+
 interface RecentApprovedOrdersProps {
   onEditOrder?: (order: Order) => void;
   refreshKey?: number;
+  /** 'play' — užsakymai iš play debesies (ne iš hub PocketBase). */
+  source?: LatestSource;
 }
 
 type RecentOrderRow = {
@@ -228,10 +240,19 @@ function RecentOrdersTable({
                       {formatUpdated(row.sortAt)}
                     </td>
                     <td
-                      className={`${recentOrdersTdClass} font-medium text-gray-900 dark:text-white truncate`}
+                      className={`${recentOrdersTdClass} font-medium text-gray-900 dark:text-white`}
                       title={row.order?.client || row.snapshotClient || undefined}
                     >
-                      {row.order?.client || row.snapshotClient || `ID: ${row.orderId.slice(0, 8)}`}
+                      <div className="min-w-0">
+                        {row.order && isViaductOrder(row.order) && (
+                          <div className="mb-0.5 truncate text-xs font-medium text-blue-600 dark:text-blue-400">
+                            Viadukai
+                          </div>
+                        )}
+                        <div className="truncate">
+                          {row.order?.client || row.snapshotClient || `ID: ${row.orderId.slice(0, 8)}`}
+                        </div>
+                      </div>
                     </td>
                     <td
                       className={`${recentOrdersTdClass} text-gray-600 dark:text-gray-300 truncate`}
@@ -269,6 +290,73 @@ function SectionSkeleton() {
       ))}
     </div>
   );
+}
+
+/** Play užsakymai: debesis → localStorage; nepavykus — kas jau naršyklėje. */
+async function loadPlayOrders(): Promise<Order[]> {
+  try {
+    await syncTestOrdersFromCloud();
+  } catch {
+    /* naudojam vietinę kopiją */
+  }
+  return listTestOrders();
+}
+
+function byUpdatedDesc(a: Order, b: Order): number {
+  return new Date(b.updated).getTime() - new Date(a.updated).getTime();
+}
+
+function dateOnly(value: string | null | undefined): string {
+  return String(value || '').slice(0, 10);
+}
+
+function sumOrders(orders: Order[]): number {
+  return orders.reduce((total, order) => total + Number(order.final_price || 0), 0);
+}
+
+const VISIBLE_ROWS = 50;
+const NOTHING_FOUND = 'Pagal paiešką nieko nerasta.';
+
+function foldSearch(value: unknown): string {
+  return String(value ?? '')
+    .toLocaleLowerCase('lt')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+/** Paieška: klientas, agentūra, užsakymo nr. (be diakritikų, visi žodžiai turi atitikti). */
+function matchesSearch(query: string, ...fields: unknown[]): boolean {
+  const words = foldSearch(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const haystack = fields.map(foldSearch).join(' ');
+  return words.every((word) => haystack.includes(word));
+}
+
+function rowMatches(row: RecentOrderRow, query: string): boolean {
+  return matchesSearch(
+    query,
+    row.order?.client ?? row.snapshotClient,
+    row.order?.agency,
+    row.order?.invoice_id
+  );
+}
+
+/** Be paieškos — pirmi 50; su paieška — visi atitikmenys (iki 50) ir be serverio dienos sumų. */
+function visibleRecentRows(rows: RecentOrderRow[], dayTotals: DayTotalsMap, query: string) {
+  const searching = query.trim() !== '';
+  const visible = (searching ? rows.filter((row) => rowMatches(row, query)) : rows).slice(0, VISIBLE_ROWS);
+  return { searching, dayGroups: groupRowsByDay(visible, searching ? undefined : dayTotals) };
+}
+
+function orderToRow(order: Order): RecentOrderRow {
+  return {
+    key: order.id,
+    orderId: order.id,
+    sortAt: order.updated,
+    order,
+    snapshotClient: order.client,
+    snapshotAmount: order.final_price,
+  };
 }
 
 async function fetchApprovedDayTotals(dateKey: string): Promise<{ count: number; sum: number }> {
@@ -318,9 +406,13 @@ async function fetchUnapprovedDayTotals(dateKey: string): Promise<{ count: numbe
 function ApprovedContent({
   onEditOrder,
   refreshKey,
+  source,
+  query,
 }: {
   onEditOrder?: (order: Order) => void;
   refreshKey?: number;
+  source: LatestSource;
+  query: string;
 }) {
   const currentYear = new Date().getFullYear();
   const todayKey = getVilniusDateKey();
@@ -334,6 +426,36 @@ function ApprovedContent({
   const fetchRows = useCallback(async () => {
     setLoading(true);
     setError(null);
+
+    if (source === 'play') {
+      try {
+        const orders = await loadPlayOrders();
+        const yearStart = `${currentYear}-01-01`;
+        const yearEnd = `${currentYear}-12-31`;
+        const inYear = orders.filter(
+          (order) => dateOnly(order.from) <= yearEnd && dateOnly(order.to) >= yearStart
+        );
+        setApprovalStats({
+          approved: inYear.filter((order) => order.approved).length,
+          total: inYear.length,
+        });
+
+        const approved = orders.filter((order) => order.approved).sort(byUpdatedDesc);
+        setRows(approved.map(orderToRow));
+        setEstimatedDateCount(0);
+        const today = approved.filter((order) => getVilniusDateKey(order.updated) === todayKey);
+        setDayTotals({ [todayKey]: { count: today.length, sum: sumOrders(today) } });
+      } catch {
+        setRows([]);
+        setDayTotals({});
+        setApprovalStats(null);
+        setEstimatedDateCount(0);
+        setError('Nepavyko užkrauti patvirtintų užsakymų.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
 
     try {
       try {
@@ -413,7 +535,7 @@ function ApprovedContent({
     } finally {
       setLoading(false);
     }
-  }, [currentYear, todayKey]);
+  }, [currentYear, todayKey, source]);
 
   useEffect(() => {
     fetchRows();
@@ -426,14 +548,16 @@ function ApprovedContent({
     return () => window.clearInterval(timer);
   }, [fetchRows]);
 
-  const dayGroups = groupRowsByDay(rows, dayTotals);
+  const { searching, dayGroups } = visibleRecentRows(rows, dayTotals, query);
 
   return (
     <>
       <div className={portalToolbarClass}>
         <div>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            Paskutiniai 50 patvirtinimų, sugrupuoti pagal dieną (Vilniaus laikas).
+            {source === 'play'
+              ? 'Paskutiniai 50 patvirtintų play užsakymų pagal atnaujinimo laiką, sugrupuoti pagal dieną (Vilniaus laikas).'
+              : 'Paskutiniai 50 patvirtinimų, sugrupuoti pagal dieną (Vilniaus laikas).'}
           </p>
           {approvalStats && approvalStats.total > 0 && (
             <p className="text-sm text-gray-700 dark:text-gray-300 mt-2">
@@ -456,18 +580,18 @@ function ApprovedContent({
         </button>
       </div>
 
-      {loading ? (
+      {loading && rows.length === 0 ? (
         <SectionSkeleton />
       ) : error ? (
         <div className="p-6 text-sm text-red-600 dark:text-red-400">{error}</div>
       ) : dayGroups.length === 0 ? (
         <div className="p-6 text-sm text-gray-500 dark:text-gray-400">
-          Nerasta patvirtintų užsakymų.
+          {searching ? NOTHING_FOUND : 'Nerasta patvirtintų užsakymų.'}
         </div>
       ) : (
         <RecentOrdersTable
           dayGroups={dayGroups}
-          dateColumnLabel="Patvirtinta"
+          dateColumnLabel={source === 'play' ? 'Atnaujinta' : 'Patvirtinta'}
           onEditOrder={onEditOrder}
           highlightHighAmounts
         />
@@ -479,9 +603,13 @@ function ApprovedContent({
 function UnapprovedContent({
   onEditOrder,
   refreshKey,
+  source,
+  query,
 }: {
   onEditOrder?: (order: Order) => void;
   refreshKey?: number;
+  source: LatestSource;
+  query: string;
 }) {
   const todayKey = getVilniusDateKey();
   const [rows, setRows] = useState<RecentOrderRow[]>([]);
@@ -492,6 +620,25 @@ function UnapprovedContent({
   const fetchRows = useCallback(async () => {
     setLoading(true);
     setError(null);
+
+    if (source === 'play') {
+      try {
+        const cutoff = staleUnapprovedCutoffIso();
+        const unapproved = (await loadPlayOrders())
+          .filter((order) => !order.approved && dateOnly(order.from) >= cutoff)
+          .sort(byUpdatedDesc);
+        setRows(unapproved.map(orderToRow));
+        const today = unapproved.filter((order) => getVilniusDateKey(order.updated) === todayKey);
+        setDayTotals({ [todayKey]: { count: today.length, sum: sumOrders(today) } });
+      } catch {
+        setRows([]);
+        setDayTotals({});
+        setError('Nepavyko užkrauti nepatvirtintų užsakymų.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
 
     try {
       const cutoff = staleUnapprovedCutoffIso();
@@ -528,7 +675,7 @@ function UnapprovedContent({
     } finally {
       setLoading(false);
     }
-  }, [todayKey]);
+  }, [todayKey, source]);
 
   useEffect(() => {
     fetchRows();
@@ -541,7 +688,7 @@ function UnapprovedContent({
     return () => window.clearInterval(timer);
   }, [fetchRows]);
 
-  const dayGroups = groupRowsByDay(rows, dayTotals);
+  const { searching, dayGroups } = visibleRecentRows(rows, dayTotals, query);
 
   return (
     <>
@@ -556,13 +703,13 @@ function UnapprovedContent({
         </button>
       </div>
 
-      {loading ? (
+      {loading && rows.length === 0 ? (
         <SectionSkeleton />
       ) : error ? (
         <div className="p-6 text-sm text-red-600 dark:text-red-400">{error}</div>
       ) : dayGroups.length === 0 ? (
         <div className="p-6 text-sm text-gray-500 dark:text-gray-400">
-          Nerasta aktyvių nepatvirtintų užsakymų.
+          {searching ? NOTHING_FOUND : 'Nerasta aktyvių nepatvirtintų užsakymų.'}
         </div>
       ) : (
         <RecentOrdersTable
@@ -576,25 +723,368 @@ function UnapprovedContent({
   );
 }
 
-export function RecentApprovedOrders({ onEditOrder, refreshKey }: RecentApprovedOrdersProps) {
+// ───────── Piksel ekranai (tik play) ─────────
+
+type PlanScreenRow = { name?: string; city?: string; owner?: string; net?: number };
+
+type PikselRow = {
+  key: string;
+  order: Order;
+  sortAt: string;
+  pikselScreens: number;
+  totalScreens: number;
+  pikselAmount: number;
+  totalAmount: number;
+  pikselNames: string[];
+  /** true — plane nėra ekranų kainų, dalis padalinta pagal ekranų skaičių. */
+  estimated: boolean;
+};
+
+type PikselDayGroup = {
+  dateKey: string;
+  rows: PikselRow[];
+  count: number;
+  pikselSum: number;
+  totalSum: number;
+};
+
+function foldOwner(value?: string): string {
+  return String(value || '')
+    .trim()
+    .toLocaleLowerCase('lt')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function isPikselOwner(owner?: string): boolean {
+  return /(^|[^a-z])piksel([^a-z]|$)/.test(foldOwner(owner));
+}
+
+/**
+ * Piksel dalis: suma × Piksel ekranų kainos (`net`) / visų ekranų kainos.
+ * Seni (iš hub) užsakymai kainų plane neturi — tada dalinam pagal ekranų skaičių.
+ */
+function toPikselRow(order: Order): PikselRow | null {
+  const plan = (order.details as { plan?: { screenRows?: PlanScreenRow[] } } | undefined)?.plan;
+  const rows = Array.isArray(plan?.screenRows) ? plan.screenRows : [];
+  const piksel = rows.filter((row) => isPikselOwner(row.owner));
+  if (piksel.length === 0) return null;
+  const totalAmount = Number(order.final_price || 0);
+  const net = (row: PlanScreenRow) => Number(row.net);
+  const hasPrices = rows.every((row) => Number.isFinite(net(row)) && net(row) > 0);
+  const share = hasPrices
+    ? piksel.reduce((sum, row) => sum + net(row), 0) / rows.reduce((sum, row) => sum + net(row), 0)
+    : piksel.length / rows.length;
+  return {
+    key: order.id,
+    order,
+    sortAt: order.updated,
+    pikselScreens: piksel.length,
+    totalScreens: rows.length,
+    pikselAmount: totalAmount * share,
+    totalAmount,
+    pikselNames: piksel.map((row) => [row.name, row.city].filter(Boolean).join(', ')),
+    estimated: !hasPrices && piksel.length < rows.length,
+  };
+}
+
+function groupPikselRows(rows: PikselRow[]): PikselDayGroup[] {
+  const groups = new Map<string, PikselRow[]>();
+  for (const row of rows) {
+    const dateKey = getVilniusDateKey(row.sortAt);
+    if (!dateKey) continue;
+    groups.set(dateKey, [...(groups.get(dateKey) ?? []), row]);
+  }
+  return [...groups.entries()]
+    .map(([dateKey, dayRows]) => ({
+      dateKey,
+      rows: dayRows,
+      count: dayRows.length,
+      pikselSum: dayRows.reduce((total, row) => total + row.pikselAmount, 0),
+      totalSum: dayRows.reduce((total, row) => total + row.totalAmount, 0),
+    }))
+    .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+}
+
+function PikselOrdersTable({
+  dayGroups,
+  dateColumnLabel,
+  onEditOrder,
+}: {
+  dayGroups: PikselDayGroup[];
+  dateColumnLabel: string;
+  onEditOrder?: (order: Order) => void;
+}) {
+  const todayKey = getVilniusDateKey();
+
+  return (
+    <div className={portalTableScrollClass}>
+      <table className="min-w-full table-fixed divide-y divide-gray-200 dark:divide-gray-700">
+        <colgroup>
+          <col className="w-[11rem]" />
+          <col />
+          <col className="w-[10rem]" />
+          <col className="w-[9rem]" />
+          <col className="w-[8rem]" />
+          <col className="w-[9rem]" />
+        </colgroup>
+        <thead className={portalStickyTheadClass}>
+          <tr>
+            <th className={recentOrdersThClass}>{dateColumnLabel}</th>
+            <th className={recentOrdersThClass}>Klientas</th>
+            <th className={recentOrdersThClass}>Agentūra</th>
+            <th className={recentOrdersThClass}>Užsakymo Nr.</th>
+            <th className={`${recentOrdersThClass} text-right`}>Piksel ekranai</th>
+            <th className={`${recentOrdersThClass} text-right`}>Piksel suma</th>
+          </tr>
+        </thead>
+        <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+          {dayGroups.map((group) => {
+            const isToday = group.dateKey === todayKey;
+            return (
+              <Fragment key={group.dateKey}>
+                <tr
+                  className={
+                    isToday
+                      ? 'bg-blue-50/80 text-blue-950 dark:bg-blue-950/30 dark:text-blue-100'
+                      : 'bg-gray-50 text-gray-700 dark:bg-gray-900/60 dark:text-gray-300'
+                  }
+                >
+                  <td colSpan={6} className="px-4 py-2.5 text-sm border-b border-gray-200 dark:border-gray-700">
+                    <span className="font-semibold">{formatVilniusDateLabel(group.dateKey)}</span>
+                    <span className="mx-2 text-gray-400">—</span>
+                    {formatOrderCount(group.count)}, Piksel suma{' '}
+                    <span
+                      className={
+                        group.pikselSum > HIGH_AMOUNT_THRESHOLD
+                          ? 'font-semibold text-amber-700 dark:text-amber-300'
+                          : 'font-semibold'
+                      }
+                    >
+                      €{formatMoney(group.pikselSum)}
+                    </span>{' '}
+                    <span className="text-gray-400 dark:text-gray-500">(iš €{formatMoney(group.totalSum)})</span>
+                    {isToday && (
+                      <span className="ml-2 text-xs text-blue-700/80 dark:text-blue-200/80">(šiandien)</span>
+                    )}
+                  </td>
+                </tr>
+                {group.rows.map((row) => (
+                  <tr
+                    key={row.key}
+                    className={onEditOrder ? portalRowHoverClass : undefined}
+                    onClick={() => onEditOrder?.(row.order)}
+                  >
+                    <td className={`${recentOrdersTdClass} text-gray-600 dark:text-gray-300 whitespace-nowrap`}>
+                      {formatUpdated(row.sortAt)}
+                    </td>
+                    <td
+                      className={`${recentOrdersTdClass} font-medium text-gray-900 dark:text-white`}
+                      title={`Piksel ekranai: ${row.pikselNames.join(' · ')}`}
+                    >
+                      <div className="min-w-0">
+                        {isViaductOrder(row.order) && (
+                          <div className="mb-0.5 truncate text-xs font-medium text-blue-600 dark:text-blue-400">
+                            Viadukai
+                          </div>
+                        )}
+                        <div className="truncate">{row.order.client || `ID: ${row.order.id.slice(0, 8)}`}</div>
+                      </div>
+                    </td>
+                    <td
+                      className={`${recentOrdersTdClass} text-gray-600 dark:text-gray-300 truncate`}
+                      title={row.order.agency || undefined}
+                    >
+                      {row.order.agency || '—'}
+                    </td>
+                    <td className={`${recentOrdersTdClass} text-gray-600 dark:text-gray-300 truncate`}>
+                      {row.order.invoice_id || '—'}
+                    </td>
+                    <td className={`${recentOrdersTdClass} text-right whitespace-nowrap text-gray-900 dark:text-white`}>
+                      {row.pikselScreens}
+                      <span className="text-gray-400 dark:text-gray-500"> / {row.totalScreens}</span>
+                    </td>
+                    <td className={`${recentOrdersTdClass} text-right whitespace-nowrap`}>
+                      <div
+                        className={highAmountClass(row.pikselAmount > HIGH_AMOUNT_THRESHOLD)}
+                        title={
+                          row.estimated
+                            ? 'Apytiksliai: plane nėra ekranų kainų, suma padalinta pagal ekranų skaičių.'
+                            : undefined
+                        }
+                      >
+                        {row.estimated && <span className="text-gray-400">≈ </span>}€{formatMoney(row.pikselAmount)}
+                      </div>
+                      <div className="text-xs text-gray-400 dark:text-gray-500">
+                        {row.pikselScreens === row.totalScreens
+                          ? 'visa suma'
+                          : `iš €${formatMoney(row.totalAmount)}`}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function PikselContent({
+  approved,
+  onEditOrder,
+  refreshKey,
+  query,
+}: {
+  approved: boolean;
+  onEditOrder?: (order: Order) => void;
+  refreshKey?: number;
+  query: string;
+}) {
+  const [rows, setRows] = useState<PikselRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchRows = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const cutoff = staleUnapprovedCutoffIso();
+      const next = (await loadPlayOrders())
+        .filter((order) =>
+          approved ? order.approved : !order.approved && dateOnly(order.from) >= cutoff
+        )
+        .sort(byUpdatedDesc)
+        .map(toPikselRow)
+        .filter((row): row is PikselRow => row !== null);
+      setRows(next);
+    } catch {
+      setRows([]);
+      setError('Nepavyko užkrauti Piksel užsakymų.');
+    } finally {
+      setLoading(false);
+    }
+  }, [approved]);
+
+  useEffect(() => {
+    fetchRows();
+  }, [fetchRows, refreshKey]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void fetchRows();
+    }, AUTO_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [fetchRows]);
+
+  const searching = query.trim() !== '';
+  const dayGroups = groupPikselRows(
+    (searching
+      ? rows.filter((row) =>
+          matchesSearch(
+            query,
+            row.order.client,
+            row.order.agency,
+            row.order.invoice_id,
+            row.pikselNames.join(' ')
+          )
+        )
+      : rows
+    ).slice(0, VISIBLE_ROWS)
+  );
+
+  return (
+    <>
+      <div className={portalToolbarClass}>
+        <div>
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            Paskutiniai 50 {approved ? 'patvirtintų' : 'nepatvirtintų'} užsakymų su Piksel ekranais,
+            sugrupuoti pagal dieną (Vilniaus laikas). Suma — tik Piksel dalis pagal ekranų kainas
+            (≈ — kainų plane nėra, padalinta pagal ekranų skaičių).
+          </p>
+        </div>
+        <button onClick={fetchRows} className={portalExportBtnClass}>
+          Atnaujinti
+        </button>
+      </div>
+
+      {loading && rows.length === 0 ? (
+        <SectionSkeleton />
+      ) : error ? (
+        <div className="p-6 text-sm text-red-600 dark:text-red-400">{error}</div>
+      ) : dayGroups.length === 0 ? (
+        <div className="p-6 text-sm text-gray-500 dark:text-gray-400">
+          {searching
+            ? NOTHING_FOUND
+            : `Nerasta ${approved ? 'patvirtintų' : 'nepatvirtintų'} užsakymų su Piksel ekranais.`}
+        </div>
+      ) : (
+        <PikselOrdersTable
+          dayGroups={dayGroups}
+          dateColumnLabel="Atnaujinta"
+          onEditOrder={onEditOrder}
+        />
+      )}
+    </>
+  );
+}
+
+export function RecentApprovedOrders({
+  onEditOrder,
+  refreshKey,
+  source = 'hub',
+}: RecentApprovedOrdersProps) {
   const [subTab, setSubTab] = useState<LatestSubTab>('approved');
+  const [search, setSearch] = useState('');
+  const query = useDebounce(search, 250);
+  const subTabs = source === 'play' ? [...LATEST_SUB_TABS, ...LATEST_PIKSEL_SUB_TABS] : LATEST_SUB_TABS;
 
   return (
     <div>
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <FilterTabGroup
           label="Naujausi užsakymai"
           value={subTab}
-          options={LATEST_SUB_TABS}
+          options={subTabs}
           onChange={setSubTab}
+        />
+        <PortalSearchField
+          value={search}
+          onChange={setSearch}
+          placeholder={
+            source === 'play'
+              ? 'Ieškoti: klientas, agentūra, nr.…'
+              : 'Ieškoti tarp paskutinių 50…'
+          }
+          className="w-full sm:w-80"
         />
       </div>
 
       <div className={portalCardClass}>
         {subTab === 'approved' ? (
-          <ApprovedContent onEditOrder={onEditOrder} refreshKey={refreshKey} />
+          <ApprovedContent
+            onEditOrder={onEditOrder}
+            refreshKey={refreshKey}
+            source={source}
+            query={query}
+          />
+        ) : subTab === 'unapproved' ? (
+          <UnapprovedContent
+            onEditOrder={onEditOrder}
+            refreshKey={refreshKey}
+            source={source}
+            query={query}
+          />
         ) : (
-          <UnapprovedContent onEditOrder={onEditOrder} refreshKey={refreshKey} />
+          <PikselContent
+            key={subTab}
+            approved={subTab === 'piksel-approved'}
+            onEditOrder={onEditOrder}
+            refreshKey={refreshKey}
+            query={query}
+          />
         )}
       </div>
     </div>

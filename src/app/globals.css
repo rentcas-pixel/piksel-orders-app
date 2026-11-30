@@ -19,3 +19,55 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+.play-vertical-grid table {
+  border-collapse: collapse;
+}
+
+.play-vertical-grid table th,
+.play-vertical-grid table td {
+  border-right: 1px solid #e5e7eb;
+}
+
+.play-vertical-grid table th:last-child,
+.play-vertical-grid table td:last-child {
+  border-right: 0;
+}
+
+.dark .play-vertical-grid table th,
+.dark .play-vertical-grid table td {
+  border-right-color: #374151;
+}
+
+/* Sąskaitos dokumentas naudoja tik horizontalias linijas, kaip Hub. */
+.play-vertical-grid [data-invoice-document-root] table th,
+.play-vertical-grid [data-invoice-document-root] table td {
+  border-right: 0;
+  border-left: 0;
+}
+
+@keyframes copy-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}
+
+@keyframes copy-ring {
+  0% { box-shadow: 0 0 0 0 rgba(5, 150, 105, 0.45); }
+  100% { box-shadow: 0 0 0 7px rgba(5, 150, 105, 0); }
+}
+
+.copy-pop {
+  animation: copy-pop 0.42s ease-out;
+}
+
+.copy-ring {
+  animation: copy-ring 0.55s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copy-pop,
+  .copy-ring {
+    animation: none;
+  }
+}

@@ -115,6 +115,10 @@ export function buildOrdersListFilter(params: {
     parts.push('approved=true');
   } else if (filters.status === 'ne') {
     parts.push('approved=false');
+  } else if (filters.status === 'live') {
+    // Rodoma = patvirtinta + Live ON
+    parts.push('approved=true');
+    parts.push('details.live.status="live"');
   }
 
   if (filters.client.trim()) {
@@ -131,6 +135,8 @@ export function buildOrdersListFilter(params: {
     parts.push('media_received=false');
   }
 
+  const customFrom = filters.dateFrom.trim();
+  const customTo = filters.dateTo.trim();
   if (calendarYear !== undefined && calendarMonth !== undefined) {
     const y = calendarYear;
     const m = calendarMonth;
@@ -139,6 +145,10 @@ export function buildOrdersListFilter(params: {
     const startDate = `${y}-${monthStr}-01`;
     const endDate = `${y}-${monthStr}-${String(lastDay).padStart(2, '0')}`;
     parts.push(`(from<="${endDate}" && to>="${startDate}")`);
+  } else if (customFrom || customTo) {
+    const start = customFrom || '1970-01-01';
+    const end = customTo || '2099-12-31';
+    parts.push(`(from<="${end}" && to>="${start}")`);
   } else if (resolvedMonth && resolvedYear) {
     const y = parseInt(resolvedYear, 10);
     const m = parseInt(resolvedMonth, 10);

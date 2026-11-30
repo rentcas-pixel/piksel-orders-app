@@ -12,13 +12,15 @@
     "backup:full": "tsx scripts/full-system-backup.ts",
     "backup:storage": "tsx scripts/download-storage-backup.ts",
     "watch:invoices": "tsx scripts/watch-received-invoices.ts",
+    "watch:order-alerts": "tsx scripts/watch-order-city-alerts.ts",
     "stop:invoices": "tsx scripts/stop-watch-invoices.ts",
     "install:watch-service": "bash scripts/install-watch-service.sh",
     "uninstall:watch-service": "bash scripts/uninstall-watch-service.sh",
     "import:invoices-folder": "tsx scripts/import-invoice-folder.ts",
     "organize:invoices": "tsx scripts/organize-invoice-files.ts",
     "cleanup:month-folder": "tsx scripts/cleanup-monthly-folder.ts",
-    "test:partner-email": "tsx scripts/test-partner-plan-email.ts"
+    "test:partner-email": "tsx scripts/test-partner-plan-email.ts",
+    "map:analyze": "tsx scripts/analyze-code-map.ts"
   },
   "dependencies": {
     "@headlessui/react": "^2.2.7",

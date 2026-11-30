@@ -1,10 +1,12 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { Suspense, useState, useMemo, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useDebounce, useDebouncedSearchQuery } from '@/hooks/useDebounce';
 import { useAppSession } from '@/hooks/useAppSession';
 import { canAccessAppTab, canAccessInvoicesSubTab, hasAdminFinanceAccess } from '@/lib/app-permissions';
 import { OrdersTable } from '@/components/OrdersTable';
+import { PlayOrdersPanel } from '@/components/PlayOrdersPanel';
 import { OrdersCalendar } from '@/components/OrdersCalendar';
 import { OrdersSearchFilters } from '@/components/OrdersSearchFilters';
 import { ScreenRevenueAnalysis } from '@/components/ScreenRevenueAnalysis';
@@ -13,7 +15,8 @@ import { AgencyAnalysis } from '@/components/AgencyAnalysis';
 import { ChartsAnalysis } from '@/components/ChartsAnalysis';
 import { RecentApprovedOrders } from '@/components/RecentApprovedOrders';
 import { OrderAnalyticsDashboard } from '@/components/OrderAnalyticsDashboard';
-import { Header } from '@/components/Header';
+import { AppShell } from '@/components/AppShell';
+import { usePlaySandboxState } from '@/hooks/usePlaySandboxEnabled';
 import { AppTabsNav } from '@/components/AppTabsNav';
 import { AppBreadcrumb } from '@/components/AppBreadcrumb';
 import { PortalFiltersBar } from '@/components/PortalFiltersBar';
@@ -44,6 +47,8 @@ import { BankImportProgressToast } from '@/components/BankImportProgressToast';
 import { ReminderNotifications } from '@/components/ReminderNotifications';
 import { WeekNumbersModal } from '@/components/WeekNumbersModal';
 import { PocketBaseService } from '@/lib/pocketbase';
+import { isPlayNativeOrderId, syncPlayOrderInvoiceIssuedFlag } from '@/lib/play-invoice';
+import { getTestOrder } from '@/lib/test-orders';
 import {
   createStandaloneInvoiceOrder,
   isCombinedInvoiceOrder,
@@ -52,12 +57,15 @@ import {
 import { Order } from '@/types';
 import type { Invoice, ReceivedInvoice } from '@/types';
 import type { AppTab, BankSubTab, InvoicesSubTab } from '@/lib/app-navigation';
-import { getAppBreadcrumb } from '@/lib/app-navigation';
+import { getAppBreadcrumb, parseAppTab, appTabHref } from '@/lib/app-navigation';
 import type { OrdersViewMode } from '@/lib/orders-filters';
 import type { IssuedInvoicePaymentFilter } from '@/lib/issued-invoice-filters';
 
-export default function Home() {
+function Home() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { session, loading: sessionLoading, error: sessionError } = useAppSession();
+  const { ready: playReady, enabled: playSandbox } = usePlaySandboxState();
   const [isWeekNumbersModalOpen, setIsWeekNumbersModalOpen] = useState(false);
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [invoicingOrder, setInvoicingOrder] = useState<Order | null>(null);
@@ -108,15 +116,23 @@ export default function Home() {
   const visibleTabs = session?.visibleTabs ?? [];
   const visibleInvoicesSubTabs = session?.visibleInvoicesSubTabs ?? ['issued'];
 
+  const tabFromUrl = parseAppTab(searchParams.get('tab'));
+
   useEffect(() => {
     if (!session) return;
-    if (!canAccessAppTab(session.role, activeTab)) {
-      setActiveTab('orders');
+    if (tabFromUrl && canAccessAppTab(session.role, tabFromUrl)) {
+      setActiveTab(tabFromUrl);
+      return;
     }
+    setActiveTab('orders');
+  }, [session, tabFromUrl]);
+
+  useEffect(() => {
+    if (!session) return;
     if (!canAccessInvoicesSubTab(session.role, invoicesSubTab)) {
       setInvoicesSubTab('issued');
     }
-  }, [session, activeTab, invoicesSubTab]);
+  }, [session, invoicesSubTab]);
 
   const breadcrumb = useMemo(
     () =>
@@ -128,7 +144,7 @@ export default function Home() {
     [activeTab, invoicesSubTab, bankSubTab, ordersViewMode]
   );
 
-  if (sessionLoading) {
+  if (sessionLoading || !playReady) {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
         <p className="text-sm text-gray-500 dark:text-gray-400">Kraunama…</p>
@@ -146,8 +162,14 @@ export default function Home() {
 
   const handleEditOrder = (order: Order) => setEditingOrder(order);
 
-  const handleOrderUpdated = () => {
+  const handleOrderUpdated = (order?: Order) => {
     setRefreshKey((prev) => prev + 1);
+    // Play: modalas pats pasiima šviežią versiją iš debesies ir praneša apie ją —
+    // langas turi likti atidarytas (kaip PlayOrdersPanel). Uždaro jį pats modalas per onClose.
+    if (playSandbox && order) {
+      setEditingOrder(getTestOrder(order.id) ?? order);
+      return;
+    }
     setEditingOrder(null);
   };
 
@@ -170,6 +192,10 @@ export default function Home() {
   };
 
   const handleInvoiceSaved = () => {
+    const orderId = invoicingOrder?.id;
+    if (orderId && isPlayNativeOrderId(orderId)) {
+      void syncPlayOrderInvoiceIssuedFlag(orderId);
+    }
     setRefreshKey((prev) => prev + 1);
   };
 
@@ -197,6 +223,12 @@ export default function Home() {
       setInvoicingOrder(createStandaloneInvoiceOrder(invoice.order_id));
       return;
     }
+    if (playSandbox) {
+      const local = isPlayNativeOrderId(invoice.order_id) ? getTestOrder(invoice.order_id) : null;
+      setInvoicingInvoice(invoice);
+      setInvoicingOrder(local ?? createStandaloneInvoiceOrder(invoice.order_id));
+      return;
+    }
     try {
       const order = await PocketBaseService.getOrder(invoice.order_id);
       setInvoicingInvoice(invoice);
@@ -210,6 +242,7 @@ export default function Home() {
   };
 
   const handleOpenEditModalFromReminder = async (orderId: string) => {
+    if (playSandbox) return;
     try {
       const order = await PocketBaseService.getOrder(orderId);
       setEditingOrder(order);
@@ -220,15 +253,20 @@ export default function Home() {
 
   return (
     <>
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-        <Header onAddOrder={() => setIsWeekNumbersModalOpen(true)} userEmail={session.email} />
+      <div className={`min-h-screen bg-gray-50 dark:bg-gray-900 ${playSandbox ? 'play-vertical-grid' : ''}`}>
+        <AppShell onAddOrder={() => setIsWeekNumbersModalOpen(true)} userEmail={session.email}>
         <main className="container mx-auto px-4 py-6">
           <AppBreadcrumb segments={breadcrumb} />
-          <AppTabsNav
-            activeTab={activeTab}
-            visibleTabs={visibleTabs}
-            onTabChange={setActiveTab}
-          />
+          {playSandbox ? null : (
+            <AppTabsNav
+              activeTab={activeTab}
+              visibleTabs={visibleTabs}
+              onTabChange={(tab) => {
+                setActiveTab(tab);
+                router.replace(appTabHref(tab), { scroll: false });
+              }}
+            />
+          )}
 
           {activeTab !== 'latest' &&
             activeTab !== 'orders' &&
@@ -243,7 +281,9 @@ export default function Home() {
             />
           )}
 
-          {activeTab === 'orders' && (
+          {activeTab === 'orders' && playSandbox && <PlayOrdersPanel />}
+
+          {activeTab === 'orders' && !playSandbox && (
             <OrdersSearchFilters
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
@@ -254,7 +294,7 @@ export default function Home() {
             />
           )}
 
-          {activeTab === 'orders' && (
+          {activeTab === 'orders' && !playSandbox && (
             <>
               {ordersViewMode === 'list' ? (
                 <OrdersTable
@@ -353,7 +393,7 @@ export default function Home() {
             />
           )}
 
-          {activeTab === 'invoices' && invoicesSubTab === 'issued' && (
+          {activeTab === 'invoices' && invoicesSubTab === 'issued' && !playSandbox && (
             <CombinedInvoiceBuilder
               month={filters.month}
               year={filters.year}
@@ -375,8 +415,9 @@ export default function Home() {
               dateTo={filters.dateTo}
               paymentFilter={issuedPaymentFilter}
               refreshKey={refreshKey}
-              onNewInvoice={handleNewStandaloneInvoice}
-              onBatchImport={() => setIssuedBatchImportOpen(true)}
+              scope={playSandbox ? 'all' : 'hub'}
+              onNewInvoice={playSandbox ? undefined : handleNewStandaloneInvoice}
+              onBatchImport={playSandbox ? undefined : () => setIssuedBatchImportOpen(true)}
               onOpenInvoice={(invoice) => void handleOpenInvoice(invoice)}
             />
           )}
@@ -434,6 +475,7 @@ export default function Home() {
               filters={debouncedFilters}
               onEditOrder={handleEditOrder}
               refreshKey={refreshKey}
+              source={playSandbox ? 'play' : 'hub'}
             />
           )}
 
@@ -446,7 +488,11 @@ export default function Home() {
           )}
 
           {activeTab === 'latest' && (
-            <RecentApprovedOrders onEditOrder={handleEditOrder} refreshKey={refreshKey} />
+            <RecentApprovedOrders
+              onEditOrder={handleEditOrder}
+              refreshKey={refreshKey}
+              source={playSandbox ? 'play' : 'hub'}
+            />
           )}
 
           {activeTab === 'agencies' && (
@@ -465,6 +511,7 @@ export default function Home() {
           )}
 
         </main>
+        </AppShell>
       </div>
 
       <EditOrderModal
@@ -537,7 +584,7 @@ export default function Home() {
         }
       />
 
-      {showReminders && (
+      {showReminders && !playSandbox && (
         <ReminderNotifications
           onClose={() => setShowReminders(false)}
           onOpenEditModal={handleOpenEditModalFromReminder}
@@ -548,5 +595,19 @@ export default function Home() {
 
       {isAdmin && <BankImportProgressToast />}
     </>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-gray-50 text-sm text-gray-500 dark:bg-gray-900 dark:text-gray-400">
+          Kraunama…
+        </div>
+      }
+    >
+      <Home />
+    </Suspense>
   );
 }

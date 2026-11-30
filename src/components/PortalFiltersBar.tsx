@@ -11,6 +11,7 @@ import {
 } from '@/lib/filter-options';
 import { FilterDropdown, filterControlClass } from '@/components/FilterDropdown';
 import { FilterTabGroup } from '@/components/FilterTabGroup';
+import { InvoiceDateRangeFilter } from '@/components/InvoiceDateRangeFilter';
 import { MonthTabNavigator } from '@/components/MonthTabNavigator';
 import {
   portalSearchFieldClass,
@@ -24,6 +25,7 @@ interface PortalFiltersBarProps {
   filters: OrdersListFilters;
   onFiltersChange: (filters: OrdersListFilters) => void;
   showMonthYear?: boolean;
+  showDateRange?: boolean;
   embedded?: boolean;
   showSearch?: boolean;
   highlightSearch?: boolean;
@@ -56,6 +58,7 @@ export function PortalFiltersBar({
   filters,
   onFiltersChange,
   showMonthYear = true,
+  showDateRange = false,
   embedded = false,
   showSearch = true,
   highlightSearch = false,
@@ -120,15 +123,26 @@ export function PortalFiltersBar({
               month={filters.month}
               year={filters.year || '2026'}
               onChange={(month, year) =>
-                onFiltersChange({ ...filters, month, year })
+                onFiltersChange({ ...filters, month, year, dateFrom: '', dateTo: '' })
               }
             />
             <FilterTabGroup
               label="Metai"
               value={filters.year || '2026'}
               options={yearTabs}
-              onChange={(v) => handleFilterChange('year', v)}
+              onChange={(v) =>
+                onFiltersChange({ ...filters, year: v, dateFrom: '', dateTo: '' })
+              }
             />
+            {showDateRange && (
+              <InvoiceDateRangeFilter
+                dateFrom={filters.dateFrom}
+                dateTo={filters.dateTo}
+                onChange={(dateFrom, dateTo) =>
+                  onFiltersChange({ ...filters, dateFrom, dateTo })
+                }
+              />
+            )}
           </>
         )}
       </div>
