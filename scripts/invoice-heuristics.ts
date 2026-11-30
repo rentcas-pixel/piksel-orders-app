@@ -18,7 +18,6 @@ const NON_IMPORTABLE_FILENAME_PATTERNS = [
   /courier/i,
   /siuntos/i,
   /važtarašt/i,
-  /transaction[_\s-]?no/i,
   /operacij/i,
   /diodu[-_]?architekt/i,
   /\bval-\d+/i,
@@ -47,6 +46,9 @@ const IMPORTABLE_FILENAME_PATTERNS = [
   /eurovaist/i,
   /regitra/i,
   /vatinvoice/i,
+  /adobe/i,
+  /transaction[_\s-]?no/i,
+  /eso\d{2}p/i,
   /^\d{4,}\.pdf$/i,
 ];
 

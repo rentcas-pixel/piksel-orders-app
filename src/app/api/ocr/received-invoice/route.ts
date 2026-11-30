@@ -34,6 +34,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Nepavyko nuskaityti užklausos.' }, { status: 400 });
   }
 
+  if (file.size === 0) {
+    return NextResponse.json({ error: 'Failas tuščias arba nepasiekiamas.' }, { status: 400 });
+  }
+
   if (file.size > MAX_FILE_BYTES) {
     return NextResponse.json({ error: 'Failas per didelis (maks. 15 MB).' }, { status: 400 });
   }

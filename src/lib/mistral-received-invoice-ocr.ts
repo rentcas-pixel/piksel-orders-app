@@ -29,7 +29,7 @@ export const RECEIVED_INVOICE_OCR_SCHEMA = {
     amount: { type: 'number', description: 'Suma be PVM eurais' },
     vat_amount: { type: 'number', description: 'PVM suma eurais' },
     total_amount: { type: 'number', description: 'Suma su PVM arba bendra suma' },
-    currency: { type: 'string', description: 'Valiutos kodas: EUR, USD, GBP' },
+    currency: { type: 'string', description: 'Valiutos kodas: EUR, USD, GBP. Jei dokumente $ / USD — USD.' },
     description: { type: 'string', description: 'Paslaugų ar prekių aprašymas' },
   },
   required: [
@@ -43,21 +43,27 @@ export const RECEIVED_INVOICE_OCR_SCHEMA = {
     'amount',
     'vat_amount',
     'total_amount',
+    'currency',
     'description',
   ],
   additionalProperties: false,
 } as const;
 
-export const RECEIVED_INVOICE_OCR_PROMPT = `Ištrauk duomenis iš lietuviškos gautos sąskaitos faktūros (tiekėjo sąskaitos).
+export const RECEIVED_INVOICE_OCR_PROMPT = `Ištrauk duomenis iš gautos sąskaitos (tiekėjo invoice / SF). Gali būti lietuviška ARBA angliška (Stripe, Vercel, GitHub ir pan.).
 Jei lauko nėra dokumente, grąžink tuščią eilutę tekstiniams laukams arba 0 skaitiniams.
 Datos formatas: YYYY-MM-DD.
-Sumos su dviem skaitmenimis po kablelio.
-Jei sąskaita USD ar kita valiuta — nurodyk currency (EUR, USD, GBP) ir sumas toje valiutoje.
-Suma be PVM = amount, PVM = vat_amount (0 jei užsienio sąskaita be PVM), su PVM = total_amount.
+Sumos su dviem skaitmenimis po kablelio, BE valiutos ženklo (20.00, ne $20).
+Jei sąskaita USD / GBP — currency = USD arba GBP, sumos TOJE valiutoje. $ arba USD → currency=USD.
+Suma be PVM = amount, PVM = vat_amount (0 jei užsienio / reverse charge / be PVM), su PVM = total_amount.
+Reverse charge (Article 196, VAT reverse charge) → vat_amount = 0, amount = total_amount.
 
 Tiekėjas (seller_*) = kas IŠRAŠĖ sąskaitą (pardavėjas), NIEKADA pirkėjas/mokėtojas.
+Angliškai: seller = "From:" / "Issued by", NIEKADA "Bill to" / "Billed to".
 UAB "Videoarchitektai" / Piksel (įm.k. 304500899, PVM LT100011114017) šiose gautose sąskaitose beveik visada yra MOKĖTOJAS — jų nedėk į seller_*.
-Jei dokumente yra "Sąskaitą išrašė: …" — tai seller_name.
+Lietuviškoje PVM SF seller_name = laukas "Pardavėjas" (įmonė, pvz. UAB "Nordika prekybos slėnis").
+"Sąskaitą išrašė: Vardas Pavardė" yra dokumentą parengęs darbuotojas — TAI NĖRA seller_name, jei dokumente yra įmonė-pardavėjas (UAB/MB/AB).
+"Sąskaitą išrašė" / "Gavėjas" naudok kaip seller_name TIK individualios veiklos sąskaitose, kai nėra įmonės pardavėjo.
+Jei "From: Vercel Inc." o "Bill to: Videoarchitektai" — seller_name = Vercel Inc. (ne tuščias).
 Individualios veiklos sąskaitose tiekėjas dažnai pažymėtas kaip "Gavėjas", o Videoarchitektai — kaip "Mokėtojas"; tada seller_* = Gavėjas (pvz. Margarita Kapčiuvienė), be Videoarchitektų kodų.
 Jei PVM netaikomas ir mokėtina suma = eilutės suma — vat_amount = 0, amount = total_amount.`;
 
@@ -94,6 +100,29 @@ function cleanText(value: unknown): string {
   return value.trim();
 }
 
+function normalizeCurrency(value: unknown): string | null {
+  const raw = cleanText(value).toUpperCase().replace(/[^A-Z]/g, '');
+  if (raw === 'EUR' || raw === 'USD' || raw === 'GBP') return raw;
+  if (raw === 'US' || raw === 'DOLLAR' || raw === 'DOLLARS') return 'USD';
+  return null;
+}
+
+function isNonEurCurrency(currency: string | null): boolean {
+  return Boolean(currency && currency !== 'EUR');
+}
+
+function isZeroVatInvoice(
+  amount: number | null,
+  vatAmount: number | null,
+  totalAmount: number | null
+): boolean {
+  if (vatAmount && vatAmount > 0) return false;
+  if (amount && amount > 0 && totalAmount && totalAmount > 0) {
+    return Math.abs(amount - totalAmount) < 0.02;
+  }
+  return false;
+}
+
 export function parseMistralDocumentAnnotation(
   raw: unknown
 ): MistralReceivedInvoiceExtraction | null {
@@ -113,14 +142,23 @@ export function parseMistralDocumentAnnotation(
   }
 
   const seller_name = cleanText(parsed.seller_name);
-  if (!seller_name) return null;
-
   let amount = parseNumber(parsed.amount);
   let vat_amount = parseNumber(parsed.vat_amount);
   let total_amount = parseNumber(parsed.total_amount);
+  const currency = normalizeCurrency(parsed.currency);
+
+  const hasAmount = Boolean(amount && amount > 0);
+  const hasTotal = Boolean(total_amount && total_amount > 0);
+  if (!seller_name && !hasAmount && !hasTotal) return null;
+
+  const skipLtVat = isNonEurCurrency(currency) || isZeroVatInvoice(amount, vat_amount, total_amount);
 
   if (total_amount && total_amount > 0 && (!amount || amount <= 0) && vat_amount && vat_amount > 0) {
     amount = Math.round((total_amount - vat_amount) * 100) / 100;
+  } else if (skipLtVat) {
+    amount = hasAmount ? amount : total_amount;
+    vat_amount = vat_amount && vat_amount > 0 ? vat_amount : 0;
+    total_amount = hasTotal ? total_amount : amount;
   } else if (total_amount && total_amount > 0 && (!amount || amount <= 0) && (!vat_amount || vat_amount <= 0)) {
     const totals = computeReceivedInvoiceTotals(
       Math.round((total_amount / 1.21) * 100) / 100
@@ -146,7 +184,7 @@ export function parseMistralDocumentAnnotation(
     amount,
     vat_amount,
     total_amount,
-    currency: cleanText(parsed.currency)?.toUpperCase() || null,
+    currency,
     description: cleanText(parsed.description) || null,
   };
 }

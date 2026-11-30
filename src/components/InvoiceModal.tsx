@@ -7,6 +7,7 @@ import { BillingCompanyService } from '@/lib/billing-company-service';
 import { InvoiceService } from '@/lib/invoice-service';
 import { downloadIssuedInvoicePdfFromElement } from '@/lib/invoice-pdf-batch';
 import { PocketBaseService } from '@/lib/pocketbase';
+import { isTestOrder } from '@/lib/test-orders';
 import { SupabaseService } from '@/lib/supabase-service';
 import type { OrderBillingPeriod } from '@/types';
 import { resolveListMonthYear } from '@/lib/orders-filters';
@@ -564,7 +565,7 @@ export function InvoiceModal({
         setIsEditing(false);
       }
 
-      if (!isStandaloneInvoiceOrder(o.id)) {
+      if (!isStandaloneInvoiceOrder(o.id) && !isTestOrder(o)) {
         try {
           const quoteData =
             (await PocketBaseService.getQuoteByOrderId(o.id)) ??
@@ -644,8 +645,8 @@ export function InvoiceModal({
     applyAmountAndPeriod(order, invoiceDate, mode, buyer.name);
   };
 
-  const persistInvoice = async () => {
-    if (!order) return;
+  const persistInvoice = async (): Promise<Invoice> => {
+    if (!order) throw new Error('Nėra užsakymo');
 
     if (saveCompanyToDb && buyer.name.trim()) {
       await BillingCompanyService.create({
@@ -679,7 +680,7 @@ export function InvoiceModal({
       }));
       const firstLine = lineInputs[0];
 
-      await InvoiceService.saveCombinedInvoice(
+      return InvoiceService.saveCombinedInvoice(
         {
           order_id: order.id,
           invoice_number: invoiceNumber,
@@ -699,53 +700,52 @@ export function InvoiceModal({
         lineInputs,
         savedInvoiceId
       );
-      return;
     }
 
-    await InvoiceService.saveInvoice({
-      order_id: order.id,
-      invoice_number: invoiceNumber,
-      amount: invoiceAmount,
-      vat_amount: vatAmount,
-      total_amount: totalWithVat,
-      invoice_date: invoiceDate,
-      due_date: dueDate,
-      buyer_name: buyer.name,
-      buyer_company_code: buyer.company_code || null,
-      buyer_vat_code: buyer.vat_code || null,
-      buyer_address: buyer.address || null,
-      line_description: lineDescription,
-      period_from: periodFrom || null,
-      period_to: periodTo || null,
-    });
+    const saved = await InvoiceService.saveInvoice(
+      {
+        order_id: order.id,
+        invoice_number: invoiceNumber,
+        amount: invoiceAmount,
+        vat_amount: vatAmount,
+        total_amount: totalWithVat,
+        invoice_date: invoiceDate,
+        due_date: dueDate,
+        buyer_name: buyer.name,
+        buyer_company_code: buyer.company_code || null,
+        buyer_vat_code: buyer.vat_code || null,
+        buyer_address: buyer.address || null,
+        line_description: lineDescription,
+        period_from: periodFrom || null,
+        period_to: periodTo || null,
+      },
+      savedInvoiceId
+    );
 
     if (!isStandaloneInvoiceOrder(order.id)) {
       await InvoiceService.syncLegacyInvoiceStatus(order.id);
     }
+
+    return saved;
   };
 
   const persistInvoiceAndTrack = async () => {
     if (!order) return;
-    await persistInvoice();
-    const latest = await InvoiceService.getLatestForOrder(order.id);
-    const invoiceId = latest?.id ?? null;
-    setSavedInvoiceId(invoiceId);
-    if (latest) {
-      setSavedInvoicePayment({
-        paid_amount: Number(latest.paid_amount ?? 0),
-        total_amount: Number(latest.total_amount),
-        payment_date: latest.payment_date ?? null,
-      });
-      setPaymentDate(latest.payment_date ? formatDateOnly(latest.payment_date) : null);
-    } else {
-      setSavedInvoicePayment(null);
-    }
+    const latest = await persistInvoice();
+    setSavedInvoiceId(latest.id);
+    setInvoiceNumber(latest.invoice_number);
+    setSavedInvoicePayment({
+      paid_amount: Number(latest.paid_amount ?? 0),
+      total_amount: Number(latest.total_amount),
+      payment_date: latest.payment_date ?? null,
+    });
+    setPaymentDate(latest.payment_date ? formatDateOnly(latest.payment_date) : null);
 
-    if (invoiceId && isStandaloneInvoiceOrder(order.id)) {
+    if (isStandaloneInvoiceOrder(order.id)) {
       if (paymentDate) {
-        await InvoiceService.markAsPaid(invoiceId, paymentDate);
+        await InvoiceService.markAsPaid(latest.id, paymentDate);
       } else {
-        await InvoiceService.clearPaymentDate(invoiceId);
+        await InvoiceService.clearPaymentDate(latest.id);
       }
     }
   };

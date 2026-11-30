@@ -2,10 +2,12 @@ import type { Invoice, Order, OrderBillingPeriod } from '@/types';
 import { daysInclusiveBetween, parseDateOnlyLocal } from '@/lib/date-utils';
 import { isDentsuLatviaOrder, matchesDentsuLatvia } from '@/lib/invoice-clients';
 import {
+  assignRoundedShares,
   billablePeriodInMonth,
   getBillableMonthlyDistribution,
   hasActiveBillingPeriods,
 } from '@/lib/order-billing-periods';
+import { randomId } from '@/lib/random-id';
 
 export const VAT_RATE = 0.21;
 
@@ -162,12 +164,17 @@ export function getMonthlyDistribution(
     walk.setDate(walk.getDate() + 1);
   }
 
-  return Array.from(buckets.values())
-    .sort((a, b) => a.year - b.year || a.month - b.month)
-    .map((entry) => ({
-      ...entry,
-      amount: Math.round((entry.days / totalDays) * totalAmount * 100) / 100,
-    }));
+  const entries = Array.from(buckets.values()).sort(
+    (a, b) => a.year - b.year || a.month - b.month
+  );
+  const amounts = assignRoundedShares(
+    entries.map((entry) => entry.days),
+    totalAmount
+  );
+  return entries.map((entry, index) => ({
+    ...entry,
+    amount: amounts[index] ?? 0,
+  }));
 }
 
 /** Paskutinė mėnesio darbo diena (pr–pn). */
@@ -506,7 +513,7 @@ export function isInvoiceListable(invoice: Invoice): boolean {
 export function createStandaloneInvoiceOrder(orderId?: string): Order {
   const today = defaultInvoiceDate();
   return {
-    id: orderId ?? `${STANDALONE_ORDER_PREFIX}${crypto.randomUUID()}`,
+    id: orderId ?? `${STANDALONE_ORDER_PREFIX}${randomId()}`,
     client: '',
     agency: '',
     invoice_id: '—',
@@ -526,7 +533,7 @@ export function isStandaloneInvoiceOrder(orderId: string): boolean {
 }
 
 export function createCombinedInvoiceOrderId(): string {
-  return `${COMBINED_ORDER_PREFIX}${crypto.randomUUID()}`;
+  return `${COMBINED_ORDER_PREFIX}${randomId()}`;
 }
 
 export function isCombinedInvoiceOrder(orderId: string): boolean {

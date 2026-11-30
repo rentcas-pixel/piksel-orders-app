@@ -11,17 +11,32 @@ import {
   type MistralIssuedInvoiceExtraction,
 } from '@/lib/mistral-issued-invoice-ocr';
 import { sanitizeMistralUploadFilename } from '@/lib/storage-path';
+import {
+  isTransientMistralFileError,
+  TRANSIENT_MISTRAL_FILE_ERROR_LT,
+} from '@/lib/mistral-ocr-errors';
 
 const MISTRAL_API_BASE = 'https://api.mistral.ai/v1';
+/** Typical invoices stay inline so we skip Mistral Files (avoids signed-URL 404 races). */
+const PDF_INLINE_MAX_BYTES = 8 * 1024 * 1024;
+const SIGNED_URL_RETRY_DELAYS_MS = [0, 400, 800, 1600, 3200];
+
+function userFacingMistralError(message: string): string {
+  if (isTransientMistralFileError(message)) {
+    return TRANSIENT_MISTRAL_FILE_ERROR_LT;
+  }
+  return message;
+}
 
 function formatMistralError(payload: unknown, status: number): string {
   if (!payload || typeof payload !== 'object') {
     return `Mistral OCR klaida (${status})`;
   }
   const record = payload as { message?: string; detail?: unknown };
-  if (typeof record.message === 'string' && record.message) return record.message;
-  if (typeof record.detail === 'string' && record.detail) return record.detail;
-  if (Array.isArray(record.detail)) {
+  let raw = '';
+  if (typeof record.message === 'string' && record.message) raw = record.message;
+  else if (typeof record.detail === 'string' && record.detail) raw = record.detail;
+  else if (Array.isArray(record.detail)) {
     const parts = record.detail
       .map((item) => {
         if (typeof item === 'string') return item;
@@ -31,9 +46,21 @@ function formatMistralError(payload: unknown, status: number): string {
         return '';
       })
       .filter(Boolean);
-    if (parts.length > 0) return parts.join('; ');
+    if (parts.length > 0) raw = parts.join('; ');
   }
-  return `Mistral OCR klaida (${status})`;
+  if (!raw) return `Mistral OCR klaida (${status})`;
+  return userFacingMistralError(raw);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function pdfDataUrlDocument(buffer: Buffer): Record<string, string> {
+  return {
+    type: 'document_url',
+    document_url: `data:application/pdf;base64,${buffer.toString('base64')}`,
+  };
 }
 
 async function uploadMistralFile(
@@ -59,7 +86,7 @@ async function uploadMistralFile(
   return payload.id;
 }
 
-async function getMistralSignedUrl(apiKey: string, fileId: string): Promise<string> {
+async function getMistralSignedUrlOnce(apiKey: string, fileId: string): Promise<string> {
   const response = await fetch(`${MISTRAL_API_BASE}/files/${fileId}/url?expiry=24`, {
     headers: { Authorization: `Bearer ${apiKey}` },
   });
@@ -69,6 +96,20 @@ async function getMistralSignedUrl(apiKey: string, fileId: string): Promise<stri
     throw new Error(formatMistralError(payload, response.status));
   }
   return payload.url;
+}
+
+async function getMistralSignedUrl(apiKey: string, fileId: string): Promise<string> {
+  let lastError: Error | null = null;
+  for (const delayMs of SIGNED_URL_RETRY_DELAYS_MS) {
+    if (delayMs > 0) await sleep(delayMs);
+    try {
+      return await getMistralSignedUrlOnce(apiKey, fileId);
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+      if (!isTransientMistralFileError(lastError.message)) throw lastError;
+    }
+  }
+  throw lastError ?? new Error('Nepavyko gauti Mistral failo nuorodos.');
 }
 
 async function deleteMistralFile(apiKey: string, fileId: string): Promise<void> {
@@ -173,13 +214,29 @@ async function processMistralOcr<T>(
   }
 
   if (mimeType === 'application/pdf') {
+    if (buffer.length === 0) {
+      throw new Error('Failas tuščias arba nepasiekiamas.');
+    }
+
+    if (buffer.length <= PDF_INLINE_MAX_BYTES) {
+      return runOcr(apiKey, pdfDataUrlDocument(buffer));
+    }
+
     const fileId = await uploadMistralFile(apiKey, buffer, filename);
     try {
-      const signedUrl = await getMistralSignedUrl(apiKey, fileId);
-      return await runOcr(apiKey, {
-        type: 'document_url',
-        document_url: signedUrl,
-      });
+      try {
+        const signedUrl = await getMistralSignedUrl(apiKey, fileId);
+        return await runOcr(apiKey, {
+          type: 'document_url',
+          document_url: signedUrl,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (isTransientMistralFileError(message)) {
+          return runOcr(apiKey, pdfDataUrlDocument(buffer));
+        }
+        throw error;
+      }
     } finally {
       await deleteMistralFile(apiKey, fileId);
     }
@@ -194,9 +251,20 @@ export async function processReceivedInvoiceOcr(
   filename: string,
   mimeType: string
 ): Promise<MistralReceivedInvoiceExtraction> {
-  const { guardReceivedInvoiceSeller } = await import('@/lib/received-invoice-seller-guard');
-  const extracted = await processMistralOcr(apiKey, buffer, filename, mimeType, runMistralOcr);
-  return guardReceivedInvoiceSeller(extracted, buffer, mimeType);
+  const { guardReceivedInvoiceSeller, recoverReceivedInvoiceFromPdf } = await import(
+    '@/lib/received-invoice-seller-guard'
+  );
+
+  try {
+    const extracted = await processMistralOcr(apiKey, buffer, filename, mimeType, runMistralOcr);
+    return guardReceivedInvoiceSeller(extracted, buffer, mimeType);
+  } catch (error) {
+    if (mimeType === 'application/pdf') {
+      const recovered = await recoverReceivedInvoiceFromPdf(buffer);
+      if (recovered) return recovered;
+    }
+    throw error;
+  }
 }
 
 export async function processIssuedInvoiceOcr(

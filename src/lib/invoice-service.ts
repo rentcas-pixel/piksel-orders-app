@@ -3,7 +3,6 @@ import { listAgencyInvoicesServer } from '@/lib/agency-invoice-match';
 import {
   type OrderInvoiceCoverage,
   periodCoversBillingMonth,
-  periodsOverlap,
 } from '@/lib/invoice-month-status';
 import {
   computeInvoiceTotals,
@@ -12,6 +11,17 @@ import {
   isFullCampaignInvoice,
   isStandaloneInvoiceOrder,
 } from '@/lib/invoice-utils';
+import {
+  findOverlappingInvoice,
+  INVOICE_INSERT_ATTEMPTS,
+  INVOICE_NUMBER_ASSIGN_ERROR,
+  INVOICE_PERIOD_OVERLAP_ERROR,
+  invoiceToSaveInput,
+  isMissingRpc,
+  isUniqueViolation,
+  shouldAssignInvoiceNumberOnInsert,
+  snapshotInvoiceLines,
+} from '@/lib/invoice-save';
 import type { Invoice, InvoiceLine, InvoiceLineInput, InvoiceSaveInput, Order } from '@/types';
 import {
   DEFAULT_INVOICE_SEQUENCE,
@@ -308,37 +318,160 @@ export class InvoiceService {
     return [];
   }
 
-  static async saveInvoice(input: InvoiceSaveInput): Promise<Invoice> {
-    let existing: Invoice | null = null;
-
-    if (input.period_from && input.period_to) {
-      const invoices = await this.getByOrderId(input.order_id);
-      existing =
-        invoices.find(
-          (invoice) =>
-            !isCombinedInvoiceOrder(invoice.order_id) &&
-            periodsOverlap(
-              invoice.period_from,
-              invoice.period_to,
-              input.period_from!,
-              input.period_to!
-            )
-        ) ?? null;
+  static async saveInvoice(
+    input: InvoiceSaveInput,
+    existingId?: string | null
+  ): Promise<Invoice> {
+    const invoices = await this.getByOrderId(input.order_id);
+    const overlapping = findOverlappingInvoice(
+      invoices.filter((invoice) => !isCombinedInvoiceOrder(invoice.order_id)),
+      input.period_from,
+      input.period_to,
+      existingId
+    );
+    if (overlapping) {
+      throw new Error(INVOICE_PERIOD_OVERLAP_ERROR);
     }
 
-    if (!existing) {
-      const latest = await this.getLatestForOrder(input.order_id);
-      if (latest && !isCombinedInvoiceOrder(latest.order_id)) {
-        if (!input.period_from || !input.period_to) {
-          existing = latest;
-        }
+    if (existingId) {
+      return this.updateInvoice(existingId, input);
+    }
+
+    return this.insertInvoiceAssigningNumber(input);
+  }
+
+  static async saveCombinedInvoice(
+    input: InvoiceSaveInput,
+    lines: InvoiceLineInput[],
+    existingInvoiceId?: string | null
+  ): Promise<Invoice> {
+    const previousOrderIds = existingInvoiceId
+      ? await this.getOrderIdsForInvoice(existingInvoiceId)
+      : [];
+    const assignNumber =
+      !existingInvoiceId && shouldAssignInvoiceNumberOnInsert(input.invoice_number);
+
+    let lastError: unknown = null;
+    for (let _attempt = 0; _attempt < INVOICE_INSERT_ATTEMPTS; _attempt++) {
+      const payload = {
+        ...input,
+        invoice_number: assignNumber ? await this.getNextInvoiceNumber() : input.invoice_number,
+      };
+      try {
+        const invoice = await this.saveCombinedInvoiceAtomic(
+          payload,
+          lines,
+          existingInvoiceId
+        );
+        const orderIds = lines.map((line) => line.order_id);
+        const removedOrderIds = previousOrderIds.filter((id) => !orderIds.includes(id));
+        await Promise.all(
+          orderIds.map((orderId) => InvoiceService.syncLegacyInvoiceStatus(orderId))
+        );
+        await Promise.all(
+          removedOrderIds.map((orderId) => InvoiceService.syncLegacyInvoiceStatus(orderId))
+        );
+        return invoice;
+      } catch (error) {
+        lastError = error;
+        if (!assignNumber || !isUniqueViolation(error)) throw error;
       }
     }
 
-    if (existing && !isCombinedInvoiceOrder(existing.order_id)) {
-      return this.updateInvoice(existing.id, input);
+    throw lastError instanceof Error ? lastError : new Error(INVOICE_NUMBER_ASSIGN_ERROR);
+  }
+
+  private static async saveCombinedInvoiceAtomic(
+    input: InvoiceSaveInput,
+    lines: InvoiceLineInput[],
+    existingInvoiceId?: string | null
+  ): Promise<Invoice> {
+    const { data, error } = await supabase.rpc('save_combined_invoice', {
+      p_existing_id: existingInvoiceId ?? null,
+      p_invoice: input,
+      p_lines: lines,
+    });
+
+    if (!error) {
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row) throw new Error('Nepavyko išsaugoti sujungtos sąskaitos.');
+      return row as Invoice;
     }
 
+    if (!isMissingRpc(error, 'save_combined_invoice')) {
+      throw error;
+    }
+
+    return this.saveCombinedInvoiceRestoring(input, lines, existingInvoiceId);
+  }
+
+  private static async saveCombinedInvoiceRestoring(
+    input: InvoiceSaveInput,
+    lines: InvoiceLineInput[],
+    existingInvoiceId?: string | null
+  ): Promise<Invoice> {
+    if (!existingInvoiceId) {
+      const invoice = await this.insertInvoiceRow(input);
+      try {
+        await this.replaceInvoiceLines(invoice.id, lines);
+        return invoice;
+      } catch (error) {
+        await supabase.from('invoices').delete().eq('id', invoice.id);
+        throw error;
+      }
+    }
+
+    const snapshot = await this.getById(existingInvoiceId);
+    if (!snapshot) throw new Error('Sąskaita nerasta');
+    const snapshotLines = snapshotInvoiceLines(await this.getLinesForInvoice(existingInvoiceId));
+
+    try {
+      const invoice = await this.updateInvoice(existingInvoiceId, input);
+      await this.replaceInvoiceLines(existingInvoiceId, lines);
+      return invoice;
+    } catch (error) {
+      await this.restoreCombinedInvoiceSnapshot(snapshot, snapshotLines);
+      throw error;
+    }
+  }
+
+  private static async replaceInvoiceLines(
+    invoiceId: string,
+    lines: InvoiceLineInput[]
+  ): Promise<void> {
+    const { error: delError } = await supabase
+      .from('invoice_lines')
+      .delete()
+      .eq('invoice_id', invoiceId);
+    if (delError) throw delError;
+
+    if (lines.length === 0) return;
+
+    const { error: lineError } = await supabase.from('invoice_lines').insert(
+      lines.map((line) => ({
+        ...line,
+        invoice_id: invoiceId,
+      }))
+    );
+    if (lineError) throw lineError;
+  }
+
+  private static async restoreCombinedInvoiceSnapshot(
+    snapshot: Invoice,
+    lines: ReturnType<typeof snapshotInvoiceLines>
+  ): Promise<void> {
+    await this.updateInvoice(snapshot.id, invoiceToSaveInput(snapshot));
+    const { error: delError } = await supabase
+      .from('invoice_lines')
+      .delete()
+      .eq('invoice_id', snapshot.id);
+    if (delError) throw delError;
+    if (lines.length === 0) return;
+    const { error: lineError } = await supabase.from('invoice_lines').insert(lines);
+    if (lineError) throw lineError;
+  }
+
+  private static async insertInvoiceRow(input: InvoiceSaveInput): Promise<Invoice> {
     const { data, error } = await supabase
       .from('invoices')
       .insert([
@@ -354,53 +487,26 @@ export class InvoiceService {
     return data;
   }
 
-  static async saveCombinedInvoice(
-    input: InvoiceSaveInput,
-    lines: InvoiceLineInput[],
-    existingInvoiceId?: string | null
-  ): Promise<Invoice> {
-    let invoice: Invoice;
-    const previousOrderIds = existingInvoiceId
-      ? await this.getOrderIdsForInvoice(existingInvoiceId)
-      : [];
-
-    if (existingInvoiceId) {
-      invoice = await this.updateInvoice(existingInvoiceId, input);
-      const { error: delError } = await supabase
-        .from('invoice_lines')
-        .delete()
-        .eq('invoice_id', existingInvoiceId);
-      if (delError) throw delError;
-    } else {
-      const { data, error } = await supabase
-        .from('invoices')
-        .insert([{ ...input, updated_at: new Date().toISOString() }])
-        .select()
-        .single();
-      if (error) throw error;
-      invoice = data;
+  private static async insertInvoiceAssigningNumber(input: InvoiceSaveInput): Promise<Invoice> {
+    const assignNumber = shouldAssignInvoiceNumberOnInsert(input.invoice_number);
+    if (!assignNumber) {
+      return this.insertInvoiceRow(input);
     }
 
-    const rows = lines.map((line) => ({
-      ...line,
-      invoice_id: invoice.id,
-    }));
+    let lastError: unknown = null;
+    for (let _attempt = 0; _attempt < INVOICE_INSERT_ATTEMPTS; _attempt++) {
+      try {
+        return await this.insertInvoiceRow({
+          ...input,
+          invoice_number: await this.getNextInvoiceNumber(),
+        });
+      } catch (error) {
+        lastError = error;
+        if (!isUniqueViolation(error)) throw error;
+      }
+    }
 
-    const { error: lineError } = await supabase.from('invoice_lines').insert(rows);
-    if (lineError) throw lineError;
-
-    const orderIds = lines.map((l) => l.order_id);
-    const removedOrderIds = previousOrderIds.filter((id) => !orderIds.includes(id));
-
-    await Promise.all(
-      orderIds.map((orderId) => InvoiceService.syncLegacyInvoiceStatus(orderId))
-    );
-
-    await Promise.all(
-      removedOrderIds.map((orderId) => InvoiceService.syncLegacyInvoiceStatus(orderId))
-    );
-
-    return invoice;
+    throw lastError instanceof Error ? lastError : new Error(INVOICE_NUMBER_ASSIGN_ERROR);
   }
 
   /** Pašalina vieną užsakymą iš sujungtos sąskaitos ir atstato jo būseną. */

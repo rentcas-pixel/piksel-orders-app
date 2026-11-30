@@ -395,6 +395,7 @@ export function CombinedInvoiceModal({
       savedInvoiceId
     );
     setSavedInvoiceId(saved.id);
+    setInvoiceNumber(saved.invoice_number);
   };
 
   const handleSave = async () => {

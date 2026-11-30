@@ -5,6 +5,7 @@ import { DocumentArrowDownIcon, FolderArrowDownIcon, PlusCircleIcon, QueueListIc
 import { format } from 'date-fns';
 import type { Invoice } from '@/types';
 import { InvoiceService } from '@/lib/invoice-service';
+import { isPlayIssuedInvoice } from '@/lib/play-invoice';
 import { fetchAgencyInvoices } from '@/lib/agency-portal-api';
 import { downloadIssuedInvoicePdf, downloadInvoicesZip } from '@/lib/invoice-pdf-batch';
 import { formatInvoiceListDescription } from '@/components/InvoiceLineDescription';
@@ -57,6 +58,8 @@ interface InvoicesTableProps {
   onNewInvoice?: () => void;
   onBatchImport?: () => void;
   onOpenInvoice?: (invoice: Invoice) => void;
+  /** hub — be Play užsakymų sąskaitų. play — tik Play užsakymų sąskaitos. all — visa bendra lentelė. */
+  scope?: 'hub' | 'play' | 'all';
 }
 
 function formatDate(value: string) {
@@ -81,6 +84,7 @@ export function InvoicesTable({
   onNewInvoice,
   onBatchImport,
   onOpenInvoice,
+  scope = 'hub',
 }: InvoicesTableProps) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
@@ -168,6 +172,9 @@ export function InvoicesTable({
 
   const filtered = useMemo(() => {
     return periodInvoices.filter((inv) => {
+      const issuedOnPlay = isPlayIssuedInvoice(inv);
+      if (scope === 'play' && !issuedOnPlay) return false;
+      if (scope === 'hub' && issuedOnPlay) return false;
       if (!matchesIssuedInvoicePaymentFilter(issuedToPaymentRow(inv).status, paymentFilter)) {
         return false;
       }
@@ -185,7 +192,7 @@ export function InvoicesTable({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [periodInvoices, searchQuery, paymentFilter]);
+  }, [periodInvoices, searchQuery, paymentFilter, scope]);
 
   const sorted = useMemo(() => {
     if (overdueSort) {

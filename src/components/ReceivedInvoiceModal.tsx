@@ -115,10 +115,18 @@ export function ReceivedInvoiceModal({
   }, [isOpen, invoice, isNew]);
 
   const refreshDuplicateCheck = useCallback(
-    async (input: Pick<
-      ReceivedInvoiceInput,
-      'seller_name' | 'seller_company_code' | 'seller_vat_code' | 'invoice_number'
-    >) => {
+    async (
+      input: Pick<
+        ReceivedInvoiceInput,
+        | 'seller_name'
+        | 'seller_company_code'
+        | 'seller_vat_code'
+        | 'invoice_number'
+        | 'invoice_date'
+        | 'total_amount'
+        | 'currency'
+      >
+    ) => {
       if (!isNew) {
         setDuplicateInvoice(null);
         return;
@@ -137,6 +145,9 @@ export function ReceivedInvoiceModal({
         seller_company_code: form.seller_company_code,
         seller_vat_code: form.seller_vat_code,
         invoice_number: form.invoice_number,
+        invoice_date: form.invoice_date,
+        total_amount: form.total_amount,
+        currency: form.currency,
       });
     }, 400);
     return () => clearTimeout(timer);
@@ -147,6 +158,9 @@ export function ReceivedInvoiceModal({
     form.seller_company_code,
     form.seller_vat_code,
     form.invoice_number,
+    form.invoice_date,
+    form.total_amount,
+    form.currency,
     refreshDuplicateCheck,
   ]);
 
@@ -281,6 +295,9 @@ export function ReceivedInvoiceModal({
         seller_company_code: payload.data.seller_company_code,
         seller_vat_code: payload.data.seller_vat_code,
         invoice_number: payload.data.invoice_number,
+        invoice_date: payload.data.invoice_date || form.invoice_date,
+        total_amount: payload.data.total_amount || payload.data.amount || 0,
+        currency: payload.data.currency || form.currency,
       });
     } catch (error) {
       console.error('OCR scan:', error);
@@ -370,18 +387,33 @@ export function ReceivedInvoiceModal({
         seller_company_code: form.seller_company_code,
         seller_vat_code: form.seller_vat_code,
         invoice_number: form.invoice_number,
+        invoice_date: form.invoice_date,
+        total_amount: form.total_amount,
+        currency: form.currency,
       },
       invoice?.id
     );
     if (duplicate && !isNew) {
-      alert(`Tokia sąskaita jau egzistuoja: ${duplicate.seller_name} / ${duplicate.invoice_number}`);
+      alert(
+        `Tokia sąskaita jau egzistuoja: ${
+          duplicate.invoice_number
+            ? `${duplicate.seller_name} / ${duplicate.invoice_number}`
+            : `${duplicate.seller_name} / ${duplicate.invoice_date}`
+        }`
+      );
       return;
     }
 
     let updateExistingId: string | null = null;
     if (duplicate && isNew) {
+      const duplicateLabel = duplicate.invoice_number
+        ? `${duplicate.seller_name} / ${duplicate.invoice_number}`
+        : `${duplicate.seller_name} / ${duplicate.invoice_date} / ${formatReceivedInvoiceAmount(
+            Number(duplicate.total_amount),
+            duplicate.currency
+          )}`;
       const shouldUpdate = confirm(
-        `Sąskaita jau įvesta: ${duplicate.seller_name} / ${duplicate.invoice_number}.\n\nAtnaujinti esamą įrašą su šiais duomenimis?`
+        `Sąskaita jau įvesta: ${duplicateLabel}.\n\nAtnaujinti esamą įrašą su šiais duomenimis?`
       );
       if (!shouldUpdate) return;
       updateExistingId = duplicate.id;
@@ -483,7 +515,13 @@ export function ReceivedInvoiceModal({
               <p>
                 Ši sąskaita jau įvesta:{' '}
                 <span className="font-medium">
-                  {duplicateInvoice.seller_name} / {duplicateInvoice.invoice_number}
+                  {duplicateInvoice.seller_name}
+                  {duplicateInvoice.invoice_number
+                    ? ` / ${duplicateInvoice.invoice_number}`
+                    : ` / ${duplicateInvoice.invoice_date} / ${formatReceivedInvoiceAmount(
+                        Number(duplicateInvoice.total_amount),
+                        duplicateInvoice.currency
+                      )}`}
                 </span>
               </p>
               <div className="mt-2 flex flex-wrap gap-2">

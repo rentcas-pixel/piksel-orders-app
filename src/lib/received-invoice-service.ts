@@ -108,25 +108,281 @@ function normalizeText(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-export function buildReceivedInvoiceDuplicateKey(
-  invoice: Pick<
-    ReceivedInvoiceInput,
-    'seller_name' | 'seller_company_code' | 'seller_vat_code' | 'invoice_number'
-  >
-): string | null {
-  const number = invoice.invoice_number?.trim();
-  if (!number) return null;
+function normalizeInvoiceDate(value: string | null | undefined): string {
+  return (value || '').trim().slice(0, 10);
+}
 
+function normalizeCurrency(value: string | null | undefined): string {
+  return (value || 'EUR').trim().toUpperCase() || 'EUR';
+}
+
+const AMOUNT_MATCH_TOLERANCE = 0.02;
+
+export type ReceivedInvoiceDuplicateFields = Pick<
+  ReceivedInvoiceInput,
+  | 'seller_name'
+  | 'seller_company_code'
+  | 'seller_vat_code'
+  | 'invoice_number'
+  | 'invoice_date'
+  | 'total_amount'
+  | 'currency'
+> & {
+  amount?: number | null;
+  vat_amount?: number | null;
+};
+
+function sellerIdentityKey(
+  invoice: Pick<ReceivedInvoiceDuplicateFields, 'seller_name' | 'seller_company_code' | 'seller_vat_code'>
+): string | null {
   const code = invoice.seller_company_code?.trim();
-  if (code) return `code:${code}|${number.toLowerCase()}`;
+  if (code) return `code:${code}`;
 
   const vat = invoice.seller_vat_code?.trim();
-  if (vat) return `vat:${vat.toUpperCase()}|${number.toLowerCase()}`;
+  if (vat) return `vat:${vat.toUpperCase()}`;
 
   const name = invoice.seller_name?.trim();
-  if (name) return `name:${normalizeText(name)}|${number.toLowerCase()}`;
+  if (name) return `name:${normalizeText(name)}`;
 
   return null;
+}
+
+export function amountsCloseForDuplicate(a: number, b: number): boolean {
+  return Math.abs(Number(a) - Number(b)) <= AMOUNT_MATCH_TOLERANCE;
+}
+
+const INVOICE_NUMBER_LABEL =
+  /\b(nr|no|numeris|number|invoice|serija|s[aą]skaita|sf)\.?/gi;
+const SERIES_OPTIONAL_MIN_DIGITS = 4;
+const VAT_LAYER_TOLERANCE = 1;
+
+export function canonicalReceivedInvoiceNumber(value: string | null | undefined): string | null {
+  const cleaned = (value ?? '')
+    .replace(INVOICE_NUMBER_LABEL, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || null;
+}
+
+export function looseReceivedInvoiceNumber(value: string | null | undefined): string {
+  return (canonicalReceivedInvoiceNumber(value) ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+function parseTrailingInvoiceNumber(loose: string): { prefix: string; digits: string } | null {
+  const match = loose.match(/^([a-z]*)(\d+)$/);
+  if (!match) return null;
+  const digits = match[2].replace(/^0+/, '');
+  if (!digits) return null;
+  return { prefix: match[1], digits };
+}
+
+export function compareReceivedInvoiceNumbers(
+  a: string | null | undefined,
+  b: string | null | undefined
+): 'same' | 'series-optional' | 'different' {
+  const left = looseReceivedInvoiceNumber(a);
+  const right = looseReceivedInvoiceNumber(b);
+  if (!left || !right) return 'different';
+  if (left === right) return 'same';
+
+  const parsedLeft = parseTrailingInvoiceNumber(left);
+  const parsedRight = parseTrailingInvoiceNumber(right);
+  if (!parsedLeft || !parsedRight || parsedLeft.digits !== parsedRight.digits) return 'different';
+  if (parsedLeft.prefix === parsedRight.prefix) return 'same';
+  if (
+    (!parsedLeft.prefix || !parsedRight.prefix) &&
+    parsedLeft.digits.length >= SERIES_OPTIONAL_MIN_DIGITS
+  ) {
+    return 'series-optional';
+  }
+  return 'different';
+}
+
+export function preferReceivedInvoiceNumber(
+  a: string | null | undefined,
+  b: string | null | undefined
+): string | null {
+  const left = canonicalReceivedInvoiceNumber(a);
+  const right = canonicalReceivedInvoiceNumber(b);
+  if (!left) return right;
+  if (!right) return left;
+
+  const score = (value: string) => (/[a-z]/i.test(value) ? 2 : 1);
+  const leftScore = score(left);
+  const rightScore = score(right);
+  if (leftScore !== rightScore) return leftScore > rightScore ? left : right;
+  return left.length >= right.length ? left : right;
+}
+
+export function isReceivedInvoiceVatConsistent(invoice: {
+  amount?: number | null;
+  vat_amount?: number | null;
+  total_amount: number;
+}): boolean {
+  const amount = Number(invoice.amount);
+  const vat = Number(invoice.vat_amount ?? 0);
+  const total = Number(invoice.total_amount);
+  if (!Number.isFinite(amount) || !Number.isFinite(total)) return false;
+  if (Math.abs(amount + vat - total) > 0.05) return false;
+  if (Math.abs(vat) <= AMOUNT_MATCH_TOLERANCE) return Math.abs(amount - total) <= 0.05;
+  const expectedVat = Math.round(amount * 0.21 * 100) / 100;
+  return Math.abs(vat - expectedVat) <= 0.05;
+}
+
+export function receivedInvoiceAmountsCompatible(
+  a: { amount?: number | null; total_amount: number },
+  b: { amount?: number | null; total_amount: number }
+): boolean {
+  if (amountsCloseForDuplicate(Number(a.total_amount), Number(b.total_amount))) return true;
+  const netA = a.amount == null ? null : Number(a.amount);
+  const netB = b.amount == null ? null : Number(b.amount);
+  if (netA != null && Number.isFinite(netA) && Math.abs(netA - Number(b.total_amount)) <= VAT_LAYER_TOLERANCE) {
+    return true;
+  }
+  if (netB != null && Number.isFinite(netB) && Math.abs(netB - Number(a.total_amount)) <= VAT_LAYER_TOLERANCE) {
+    return true;
+  }
+  return false;
+}
+
+export function areReceivedInvoiceDuplicates(
+  a: ReceivedInvoiceDuplicateFields,
+  b: ReceivedInvoiceDuplicateFields
+): boolean {
+  if (!isSameReceivedInvoiceSeller(a, b)) return false;
+  if (normalizeCurrency(a.currency) !== normalizeCurrency(b.currency)) return false;
+
+  const relation = compareReceivedInvoiceNumbers(a.invoice_number, b.invoice_number);
+  const sameDate = normalizeInvoiceDate(a.invoice_date) === normalizeInvoiceDate(b.invoice_date);
+  const totalsClose = amountsCloseForDuplicate(Number(a.total_amount), Number(b.total_amount));
+
+  if (relation === 'same') return receivedInvoiceAmountsCompatible(a, b);
+  if (relation === 'series-optional') return sameDate && totalsClose;
+
+  const leftHasNumber = Boolean(looseReceivedInvoiceNumber(a.invoice_number));
+  const rightHasNumber = Boolean(looseReceivedInvoiceNumber(b.invoice_number));
+  if (leftHasNumber && rightHasNumber) return false;
+
+  const total = Number(a.total_amount);
+  return sameDate && totalsClose && Number.isFinite(total) && total > 0;
+}
+
+export function groupReceivedInvoiceDuplicates<
+  T extends ReceivedInvoiceDuplicateFields & { id: string },
+>(invoices: T[]): T[][] {
+  const parent = new Map<string, string>();
+  const find = (id: string): string => {
+    let current = id;
+    while (parent.get(current) !== current) {
+      current = parent.get(current) as string;
+    }
+    return current;
+  };
+  const union = (left: string, right: string) => {
+    const leftRoot = find(left);
+    const rightRoot = find(right);
+    if (leftRoot !== rightRoot) parent.set(leftRoot, rightRoot);
+  };
+
+  for (const invoice of invoices) parent.set(invoice.id, invoice.id);
+  for (let i = 0; i < invoices.length; i += 1) {
+    for (let j = i + 1; j < invoices.length; j += 1) {
+      if (areReceivedInvoiceDuplicates(invoices[i], invoices[j])) {
+        union(invoices[i].id, invoices[j].id);
+      }
+    }
+  }
+
+  const groups = new Map<string, T[]>();
+  for (const invoice of invoices) {
+    const root = find(invoice.id);
+    const list = groups.get(root) ?? [];
+    list.push(invoice);
+    groups.set(root, list);
+  }
+  return [...groups.values()];
+}
+
+export function pickReceivedInvoiceSurvivor<
+  T extends ReceivedInvoiceDuplicateFields & {
+    id: string;
+    file_url?: string | null;
+    payment_date?: string | null;
+    updated_at?: string;
+    invoice_number?: string | null;
+  },
+>(group: T[]): T {
+  return [...group].sort((a, b) => {
+    const score = (row: T) => {
+      let value = 0;
+      if (row.file_url) value += 8;
+      if (isReceivedInvoiceVatConsistent(row)) value += 4;
+      if (row.payment_date) value += 2;
+      if (/[a-z]/i.test(canonicalReceivedInvoiceNumber(row.invoice_number) ?? '')) value += 1;
+      return value;
+    };
+    const diff = score(b) - score(a);
+    if (diff !== 0) return diff;
+    return new Date(b.updated_at ?? 0).getTime() - new Date(a.updated_at ?? 0).getTime();
+  })[0];
+}
+
+export function sameMonthSameAmountGroupSizes(
+  invoices: Array<ReceivedInvoiceDuplicateFields & { id: string; amount?: number | null }>
+): Map<string, number> {
+  const buckets = new Map<string, string[]>();
+  for (const invoice of invoices) {
+    const seller = sellerIdentityKey(invoice);
+    const month = normalizeInvoiceDate(invoice.invoice_date).slice(0, 7);
+    const amount = Number(invoice.amount);
+    if (!seller || !/^\d{4}-\d{2}$/.test(month) || !Number.isFinite(amount) || amount <= 0) continue;
+    const key = `${seller}|${month}|${Math.round(amount * 100)}|${normalizeCurrency(invoice.currency)}`;
+    const list = buckets.get(key) ?? [];
+    list.push(invoice.id);
+    buckets.set(key, list);
+  }
+
+  const sizes = new Map<string, number>();
+  for (const ids of buckets.values()) {
+    if (ids.length < 2) continue;
+    for (const id of ids) sizes.set(id, ids.length);
+  }
+  return sizes;
+}
+
+export function isSameReceivedInvoiceSeller(
+  a: Pick<ReceivedInvoiceDuplicateFields, 'seller_name' | 'seller_company_code' | 'seller_vat_code'>,
+  b: Pick<ReceivedInvoiceDuplicateFields, 'seller_name' | 'seller_company_code' | 'seller_vat_code'>
+): boolean {
+  const codeA = a.seller_company_code?.trim();
+  const codeB = b.seller_company_code?.trim();
+  if (codeA && codeB) return codeA === codeB;
+
+  const vatA = a.seller_vat_code?.trim().toUpperCase();
+  const vatB = b.seller_vat_code?.trim().toUpperCase();
+  if (vatA && vatB) return vatA === vatB;
+
+  const nameA = a.seller_name?.trim();
+  const nameB = b.seller_name?.trim();
+  if (nameA && nameB) return normalizeText(nameA) === normalizeText(nameB);
+
+  return false;
+}
+
+export function buildReceivedInvoiceDuplicateKey(
+  invoice: ReceivedInvoiceDuplicateFields
+): string | null {
+  const seller = sellerIdentityKey(invoice);
+  if (!seller) return null;
+
+  const number = looseReceivedInvoiceNumber(invoice.invoice_number);
+  if (number) return `${seller}|nr:${number}`;
+
+  const date = normalizeInvoiceDate(invoice.invoice_date);
+  const total = Number(invoice.total_amount);
+  if (!date || !Number.isFinite(total) || total <= 0) return null;
+
+  return `${seller}|date:${date}|total:${Math.round(total * 100)}|cur:${normalizeCurrency(invoice.currency)}`;
 }
 
 const CURRENCY_NOTE_RE = /(?:^|\n)__currency:([A-Z]{3})(?:\n|$)/;
@@ -160,7 +416,7 @@ function prepareDbPayload(
 ): Record<string, unknown> {
   const currency = (input.currency || 'EUR').toUpperCase();
   const payload: Record<string, unknown> = {
-    invoice_number: input.invoice_number?.trim() || null,
+    invoice_number: canonicalReceivedInvoiceNumber(input.invoice_number),
     seller_name: input.seller_name.trim(),
     seller_company_code: input.seller_company_code?.trim() || null,
     seller_vat_code: input.seller_vat_code?.trim() || null,
@@ -237,58 +493,50 @@ export class ReceivedInvoiceService {
   }
 
   static async findDuplicate(
-    input: Pick<
-      ReceivedInvoiceInput,
-      'seller_name' | 'seller_company_code' | 'seller_vat_code' | 'invoice_number'
-    >,
+    input: ReceivedInvoiceDuplicateFields,
     excludeId?: string,
     client?: SupabaseClient
   ): Promise<ReceivedInvoice | null> {
     const db = resolveClient(client);
-    const number = input.invoice_number?.trim();
-    if (!number) return null;
+    const candidates = await this.loadSellerInvoices(input, excludeId, db);
+    const matches = candidates.filter((row) => areReceivedInvoiceDuplicates(input, row));
+    if (matches.length === 0) return null;
+    return pickReceivedInvoiceSurvivor(matches);
+  }
 
+  private static async loadSellerInvoices(
+    input: ReceivedInvoiceDuplicateFields,
+    excludeId: string | undefined,
+    db: SupabaseClient
+  ): Promise<ReceivedInvoice[]> {
     const code = input.seller_company_code?.trim();
-    if (code) {
-      let query = db
-        .from('received_invoices')
-        .select('*')
-        .eq('seller_company_code', code)
-        .eq('invoice_number', number);
-      if (excludeId) query = query.neq('id', excludeId);
-      const { data, error } = await query.maybeSingle();
-      if (error) console.error('received_invoices findDuplicate:', error);
-      if (data) return decodeCurrency(data);
-    }
-
     const vat = input.seller_vat_code?.trim();
-    if (vat) {
-      let query = db
-        .from('received_invoices')
-        .select('*')
-        .eq('seller_vat_code', vat)
-        .eq('invoice_number', number);
-      if (excludeId) query = query.neq('id', excludeId);
-      const { data, error } = await query.maybeSingle();
-      if (error) console.error('received_invoices findDuplicate:', error);
-      if (data) return decodeCurrency(data);
-    }
-
     const name = input.seller_name?.trim();
-    if (name) {
-      let query = db.from('received_invoices').select('*').eq('invoice_number', number);
+    if (!code && !vat && !name) return [];
+
+    const rows: ReceivedInvoice[] = [];
+    const pageSize = 1000;
+    for (let from = 0; ; from += pageSize) {
+      let query = db.from('received_invoices').select('*').range(from, from + pageSize - 1);
       if (excludeId) query = query.neq('id', excludeId);
+      if (code) query = query.eq('seller_company_code', code);
+      else if (vat) query = query.eq('seller_vat_code', vat);
+      else query = query.ilike('seller_name', name as string);
+
       const { data, error } = await query;
       if (error) {
         console.error('received_invoices findDuplicate:', error);
-        return null;
+        return [];
       }
-      const normalized = normalizeText(name);
-      const found = (data ?? []).find((row) => normalizeText(row.seller_name) === normalized);
-      return found ? decodeCurrency(found) : null;
+      rows.push(...(data ?? []).map(decodeCurrency));
+      if (!data || data.length < pageSize) break;
     }
 
-    return null;
+    if (!code && !vat && name) {
+      const normalized = normalizeText(name);
+      return rows.filter((row) => normalizeText(row.seller_name) === normalized);
+    }
+    return rows;
   }
 
   static async create(input: ReceivedInvoiceInput, client?: SupabaseClient): Promise<ReceivedInvoice> {
@@ -438,34 +686,82 @@ export class ReceivedInvoiceService {
   }
 
   static async deduplicateAll(): Promise<{ removed: number }> {
-    const all = await this.getAll();
-    const groups = new Map<string, ReceivedInvoice[]>();
-
-    for (const invoice of all) {
-      const key = buildReceivedInvoiceDuplicateKey(invoice) ?? `solo:${invoice.id}`;
-      const list = groups.get(key) ?? [];
-      list.push(invoice);
-      groups.set(key, list);
-    }
-
+    const all = await this.fetchEveryInvoice();
+    const groups = groupReceivedInvoiceDuplicates(all);
     let removed = 0;
-    for (const group of groups.values()) {
-      if (group.length <= 1) continue;
 
-      group.sort((a, b) => {
-        const aHasFile = a.file_url ? 1 : 0;
-        const bHasFile = b.file_url ? 1 : 0;
-        if (aHasFile !== bHasFile) return bHasFile - aHasFile;
-        return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
-      });
+    for (const group of groups) {
+      if (group.length < 2) continue;
+      const survivor = pickReceivedInvoiceSurvivor(group);
+      const bestNumber = group.reduce<string | null>(
+        (best, row) => preferReceivedInvoiceNumber(best, row.invoice_number),
+        null
+      );
+      const amountSource =
+        group.find((row) => isReceivedInvoiceVatConsistent(row)) ?? survivor;
+      const paid = group.find((row) => row.payment_date);
+      const withFile = group.find((row) => row.file_url);
 
-      const [, ...duplicates] = group;
-      for (const duplicate of duplicates) {
+      const patch: Record<string, unknown> = {};
+      if (amountSource.id !== survivor.id) {
+        patch.amount = amountSource.amount;
+        patch.vat_amount = amountSource.vat_amount;
+        patch.total_amount = amountSource.total_amount;
+      }
+      if (paid && !survivor.payment_date) {
+        patch.payment_date = paid.payment_date;
+        patch.paid_amount = paid.paid_amount ?? Number(amountSource.total_amount);
+      }
+      if (!survivor.file_url && withFile) {
+        patch.file_url = withFile.file_url;
+        patch.file_name = withFile.file_name;
+      }
+      if (Object.keys(patch).length > 0) {
+        patch.updated_at = new Date().toISOString();
+        const { error } = await supabase.from('received_invoices').update(patch).eq('id', survivor.id);
+        if (error) throw error;
+      }
+
+      for (const duplicate of group) {
+        if (duplicate.id === survivor.id) continue;
+        const { error: allocationError } = await supabase
+          .from('payment_allocations')
+          .update({ received_invoice_id: survivor.id })
+          .eq('received_invoice_id', duplicate.id);
+        if (allocationError) console.error('received invoice allocation move:', allocationError);
         await this.delete(duplicate.id);
         removed += 1;
+      }
+
+      const canonical = canonicalReceivedInvoiceNumber(bestNumber);
+      if (canonical && canonical !== (survivor.invoice_number ?? null)) {
+        const { error } = await supabase
+          .from('received_invoices')
+          .update({ invoice_number: canonical, updated_at: new Date().toISOString() })
+          .eq('id', survivor.id);
+        if (error) console.error('canonicalize invoice number:', error);
       }
     }
 
     return { removed };
+  }
+
+  private static async fetchEveryInvoice(): Promise<ReceivedInvoice[]> {
+    const rows: ReceivedInvoice[] = [];
+    const pageSize = 1000;
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await supabase
+        .from('received_invoices')
+        .select('*')
+        .order('invoice_date', { ascending: false })
+        .range(from, from + pageSize - 1);
+      if (error) {
+        console.error('received_invoices fetchEveryInvoice:', error);
+        return rows;
+      }
+      rows.push(...(data ?? []).map(decodeCurrency));
+      if (!data || data.length < pageSize) break;
+    }
+    return rows;
   }
 }
