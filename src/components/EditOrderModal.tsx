@@ -255,6 +255,8 @@ export function EditOrderModal({
   const isAgency = variant === 'agency';
   const isLocalTest = isTestOrder(order);
   const playSandbox = usePlaySandboxEnabled();
+  /** Hub agentūrų portalas – senas langas; Play – naujas (tik skaitymui). */
+  const legacyAgencyLayout = isAgency && !playSandbox;
   const exportScreenIdsKey = [...new Set(order?.screens?.filter(Boolean) || [])].join(',');
   const planOwnerKey = (order?.details?.plan?.screenRows || [])
     .map((row) => `${row.catalogId || ''}:${row.owner || ''}`)
@@ -2802,6 +2804,159 @@ export function EditOrderModal({
     </>
   );
 
+  const agencySectionClass = 'border-b border-gray-200 px-6 py-4 dark:border-gray-700';
+  const agencySectionTitle = 'text-sm font-semibold text-gray-900 dark:text-white';
+  /** Play agentūrų portalo užsakymo turinys – naujas stilius, tik skaitymui. */
+  const agencyOrderDetails = (
+    <>
+      {liveOpenNotice ? (
+        <p className="border-b border-gray-200 px-6 py-2.5 text-sm text-gray-600 dark:border-gray-700 dark:text-gray-300" role="status">
+          {liveOpenNotice}
+        </p>
+      ) : null}
+
+      <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] border-b border-gray-200 dark:border-gray-700">
+        <div className="border-r border-gray-200 px-6 py-4 dark:border-gray-700">
+          <div className="flex items-start gap-6">
+            <div>
+              <span className="mb-1 block text-xs text-gray-500 dark:text-gray-400">Pradžia</span>
+              <span className="block py-0.5 text-lg font-semibold tabular-nums text-gray-900 dark:text-white">
+                {formData.from ? formatDateForDisplay(formData.from) : '—'}
+              </span>
+            </div>
+            <div className="border-l border-gray-200 pl-6 dark:border-gray-700">
+              <span className="mb-1 block text-xs text-gray-500 dark:text-gray-400">Pabaiga</span>
+              <span className="block py-0.5 text-lg font-semibold tabular-nums text-gray-900 dark:text-white">
+                {formData.to ? formatDateForDisplay(formData.to) : '—'}
+              </span>
+            </div>
+          </div>
+          {periodsActive && formData.from && formData.to ? (
+            <ActivePeriodsSummary
+              from={formData.from}
+              to={formData.to}
+              periods={sortBillingPeriods(billingPeriods)
+                .filter((period) => period.active_from && period.active_to)
+                .map((period) => ({ from: period.active_from, to: period.active_to }))}
+              activeDays={activeDayCount}
+              error={periodsError}
+              editing={false}
+            />
+          ) : (
+            <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+              {campaignDayCount === 1 ? '1 diena' : `${campaignDayCount} d.`}
+              {weeksDisplay ? ` · ${weeksDisplay}` : ''}
+            </p>
+          )}
+        </div>
+        <div className="px-6 py-4">
+          <OrderSumField
+            value={Number(formData.final_price) || 0}
+            manual={false}
+            calculatorValue={Number(formData.final_price) || 0}
+            multiMonth={false}
+            readOnly
+            onSave={() => undefined}
+            onReset={() => undefined}
+          />
+        </div>
+      </div>
+
+      {monthlySums.length > 1 ? (
+        <div className={agencySectionClass}>
+          <h3 className={`mb-2 ${agencySectionTitle}`}>Sumos pagal mėnesius</h3>
+          <div className="divide-y divide-gray-100 dark:divide-gray-700">
+            {monthlySums.map((month) => (
+              <div
+                key={`${month.year}-${month.month}`}
+                className="flex items-center justify-between py-1.5 text-sm"
+              >
+                <span className="text-gray-700 dark:text-gray-300">
+                  {month.monthName.charAt(0).toUpperCase() + month.monthName.slice(1)} {month.year}
+                  <span className="text-gray-400 dark:text-gray-500"> · {month.days} d.</span>
+                </span>
+                <span className="font-medium tabular-nums text-gray-900 dark:text-white">
+                  {formatEur(month.amount)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      <div className={agencySectionClass}>
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className={agencySectionTitle}>OTS pagal miestą</h3>
+          {!otsLoading && cityOtsRows.length > 0 ? (
+            <span className="text-sm font-semibold tabular-nums text-gray-900 dark:text-white">
+              {formatOts(cityOtsRows.reduce((sum, row) => sum + row.ots, 0))}
+            </span>
+          ) : null}
+        </div>
+        {otsLoading ? (
+          <p className="text-sm text-gray-500 dark:text-gray-400">Skaičiuojama…</p>
+        ) : cityOtsRows.length > 0 ? (
+          <div className="divide-y divide-gray-100 dark:divide-gray-700">
+            {cityOtsRows.map((row) => (
+              <div key={row.label} className="flex items-center justify-between py-1.5 text-sm">
+                <span className="text-gray-700 dark:text-gray-300">
+                  {row.label}
+                  <span className="text-gray-400 dark:text-gray-500"> · {row.screenCount} ekr.</span>
+                </span>
+                <span className="tabular-nums text-gray-900 dark:text-white">{formatOts(row.ots)}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-gray-500 dark:text-gray-400">OTS duomenų nėra</p>
+        )}
+      </div>
+
+      <div className={agencySectionClass}>
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className={agencySectionTitle}>Reklamos planas</h3>
+            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              Excel su ekranais ir parodymais
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={exportingCombined}
+            onClick={handleCombinedPlanExcelExport}
+            className={headerBtn}
+            title="Atsisiųsti reklamos planą (Excel)"
+          >
+            {exportingCombined ? (
+              <span className="h-4 w-4 shrink-0 animate-pulse rounded-full bg-gray-400" />
+            ) : (
+              <ArrowDownTrayIcon className="h-4 w-4 text-gray-500" />
+            )}
+            Atsisiųsti .xls
+          </button>
+        </div>
+        {exportError ? (
+          <p className="mt-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800 dark:bg-red-950/50 dark:text-red-200">
+            {exportError}
+          </p>
+        ) : null}
+      </div>
+
+      <div className={agencySectionClass}>
+        <h3 className={`mb-2 ${agencySectionTitle}`}>Komentarai ir failai</h3>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div>
+            {commentEditor}
+            {commentList}
+          </div>
+          <div className="space-y-4">{filesBlock}</div>
+        </div>
+        {reminderForm}
+        {reminderList}
+      </div>
+    </>
+  );
+
   return (
     <>
     <div 
@@ -2838,7 +2993,7 @@ export function EditOrderModal({
           />
         ) : null}
         <div className="min-h-0 flex-1 overflow-y-auto">
-        {isAgency ? (
+        {legacyAgencyLayout ? (
         <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-700">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
@@ -3005,6 +3160,11 @@ export function EditOrderModal({
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
+                {isAgency ? (
+                  <h2 className="min-w-0 flex-1 truncate py-0.5 text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
+                    {formData.client || order.client}
+                  </h2>
+                ) : (
                 <input
                   type="text"
                   value={formData.client ?? ''}
@@ -3013,7 +3173,8 @@ export function EditOrderModal({
                   title="Redaguoti pavadinimą"
                   className="-mx-1.5 min-w-0 flex-1 truncate rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-2xl font-bold tracking-tight text-gray-900 hover:border-gray-200 focus:border-gray-300 focus:outline-none dark:text-white dark:hover:border-gray-600 dark:focus:border-gray-500"
                 />
-                {showLiveNotPressedAlert ? <LiveNotPressedAlertMark /> : null}
+                )}
+                {showLiveNotPressedAlert && !isAgency ? <LiveNotPressedAlertMark /> : null}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
                 <span>{order.agency || '—'}</span>
@@ -3046,7 +3207,7 @@ export function EditOrderModal({
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
-              {playSandbox && (
+              {playSandbox && !isAgency && (
                 <button
                   type="button"
                   title="Tikrinti klipų rezoliucijas"
@@ -3072,7 +3233,7 @@ export function EditOrderModal({
                 <CalendarDaysIcon className="h-4 w-4 text-gray-500" />
                 Planas
               </button>
-              {isOrderApproved && (
+              {isOrderApproved && !isAgency && (
                 <button
                   type="button"
                   onClick={() => setModalSection((s) => (s === 'clips' ? 'details' : 'clips'))}
@@ -3090,6 +3251,7 @@ export function EditOrderModal({
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <OrderStatusPill
               approved={!!formData.approved}
+              readOnly={isAgency}
               busy={approvalBusy}
               liveScreens={liveState.status === 'live' ? liveState.screenNames?.length || 0 : 0}
               onChange={handleApprovedChange}
@@ -3104,7 +3266,7 @@ export function EditOrderModal({
                 label={screensBadge.label}
                 pulse={screensBadge.pulse}
                 title={screensBadge.title}
-                onClick={activeScreenAlerts.length > 0 ? () => setModalSection('clips') : undefined}
+                onClick={activeScreenAlerts.length > 0 && !isAgency ? () => setModalSection('clips') : undefined}
                 className={`inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-xs font-medium ${screensBadge.className}`}
               />
             ) : null}
@@ -3137,8 +3299,8 @@ export function EditOrderModal({
           />
         ) : null}
 
-        <div className={isAgency || modalSection === 'clips' ? 'p-6 space-y-3' : ''}>
-          {isOrderApproved && orderForPanels ? (
+        <div className={legacyAgencyLayout || modalSection === 'clips' ? 'p-6 space-y-3' : ''}>
+          {isOrderApproved && orderForPanels && !(isAgency && !legacyAgencyLayout) ? (
           <div className={modalSection === 'clips' ? '' : 'hidden'}>
             <OrderClipsPanel
               order={orderForPanels}
@@ -3588,7 +3750,10 @@ export function EditOrderModal({
           </div>
           </>
           ) : null}
-          {modalSection !== 'clips' && isAgency ? (
+          {modalSection !== 'clips' && isAgency && !legacyAgencyLayout ? (
+            agencyOrderDetails
+          ) : null}
+          {modalSection !== 'clips' && legacyAgencyLayout ? (
           <>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                   <div>

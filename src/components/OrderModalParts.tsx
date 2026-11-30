@@ -109,13 +109,16 @@ export function OrderStatusPill({
   approved,
   busy,
   liveScreens,
+  readOnly,
   onChange,
 }: {
   approved: boolean;
   busy?: boolean;
   /** Kiek ekranų dabar rodo (jei Live) – perspėjimui atšaukiant. */
   liveScreens?: number;
-  onChange: (approved: boolean) => void;
+  /** Agentūrai – tik ženkliukas, be meniu. */
+  readOnly?: boolean;
+  onChange?: (approved: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -141,8 +144,17 @@ export function OrderStatusPill({
 
   const pick = (next: boolean) => {
     setOpen(false);
-    if (next !== approved) onChange(next);
+    if (next !== approved) onChange?.(next);
   };
+
+  if (readOnly) {
+    return (
+      <span className={`${pillBase} ${approved ? pillOk : pillWarn}`}>
+        {approved ? <CheckIcon className="h-3.5 w-3.5" /> : <ClockIcon className="h-3.5 w-3.5" />}
+        {approved ? 'Patvirtinta' : 'Nepatvirtinta'}
+      </span>
+    );
+  }
 
   const unapproveHint =
     approved && liveScreens
@@ -726,7 +738,8 @@ export function ActivePeriodsSummary({
   activeDays: number;
   error: string | null;
   editing: boolean;
-  onEdit: () => void;
+  /** Be jo (agentūrai) – redagavimo mygtukas nerodomas. */
+  onEdit?: () => void;
 }) {
   const start = parseDateOnlyLocal(from);
   const end = parseDateOnlyLocal(to);
@@ -772,6 +785,7 @@ export function ActivePeriodsSummary({
             iš {total} · {periodCountLabel(periods.length)}
           </span>
         </span>
+        {onEdit ? (
         <button
           type="button"
           onClick={onEdit}
@@ -784,6 +798,7 @@ export function ActivePeriodsSummary({
         >
           ⇄ {editing ? 'Slėpti' : 'Redaguoti'}
         </button>
+        ) : null}
       </div>
       {error ? (
         <p className="mt-1 text-xs text-red-600 dark:text-red-400">{error}</p>
