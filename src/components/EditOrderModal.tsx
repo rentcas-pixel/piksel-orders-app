@@ -2942,17 +2942,39 @@ export function EditOrderModal({
         ) : null}
       </div>
 
-      <div className={agencySectionClass}>
-        <h3 className={`mb-2 ${agencySectionTitle}`}>Komentarai ir failai</h3>
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <div>
-            {commentEditor}
-            {commentList}
-          </div>
-          <div className="space-y-4">{filesBlock}</div>
-        </div>
-        {reminderForm}
-        {reminderList}
+      <div className="px-6 py-4">
+        <NotesTabs
+          tabs={[
+            {
+              id: 'notes',
+              label: 'Užrašai',
+              count: comments.length || undefined,
+              content: (
+                <div>
+                  {commentEditor}
+                  {commentList}
+                </div>
+              ),
+            },
+            {
+              id: 'files',
+              label: 'Failai',
+              count: pendingPrintscreens.length + printScreens.length,
+              content: filesBlock,
+            },
+            {
+              id: 'reminders',
+              label: 'Priminimai',
+              count: reminders.length,
+              content: (
+                <div className="space-y-4">
+                  {reminderForm}
+                  {reminderList}
+                </div>
+              ),
+            },
+          ]}
+        />
       </div>
     </>
   );
