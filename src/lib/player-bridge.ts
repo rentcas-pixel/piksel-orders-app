@@ -1,5 +1,6 @@
 import {
   listOrderClips,
+  loadOrderClipBlob,
   markOrderClipsOnScreens,
   resolveClipDisplayRange,
   setOrderClipServer,
@@ -163,10 +164,48 @@ function uploadedFromClip(
   };
 }
 
+export type ClipUploadProgress = (fraction: number) => void;
+
+/** PUT su progresu (fetch progreso neturi). Be onProgress — paprastas fetch. */
+async function putMedia(
+  url: string,
+  headers: Record<string, string>,
+  body: Blob,
+  onProgress?: ClipUploadProgress
+): Promise<{ ok: boolean; status: number; json: Record<string, unknown>; response?: Response }> {
+  if (!onProgress || typeof XMLHttpRequest === 'undefined') {
+    const response = await fetch(url, { method: 'PUT', headers, body });
+    const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    return { ok: response.ok, status: response.status, json, response };
+  }
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', url);
+    for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+    };
+    xhr.onload = () => {
+      let json: Record<string, unknown> = {};
+      try {
+        json = JSON.parse(xhr.responseText || '{}');
+      } catch {
+        json = {};
+      }
+      onProgress(1);
+      resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, json });
+    };
+    xhr.onerror = () => reject(new Error('Nutrūko ryšys su serveriu'));
+    xhr.onabort = () => reject(new Error('Įkėlimas nutrauktas'));
+    xhr.send(body);
+  });
+}
+
 async function uploadClip(
   base: string,
   orderId: string,
-  clip: OrderClipRecord & { blob?: Blob }
+  clip: OrderClipRecord & { blob?: Blob },
+  onProgress?: ClipUploadProgress
 ): Promise<{
   id: string;
   path: string;
@@ -177,19 +216,28 @@ async function uploadClip(
   forScreens?: string[];
   onServerAt?: string;
 }> {
-  if (!clip.blob) throw new Error(`Klipas be failo: ${clip.filename}`);
+  let file = clip.blob;
+  if (!file) file = (await loadOrderClipBlob(clip.id)) || undefined;
+  if (!file) throw new Error(`Klipas be failo: ${clip.filename}`);
   const mediaId = orderClipMediaId(orderId, clip.id);
-  const response = await fetch(`${base}/api/admin/media/${encodeURIComponent(mediaId)}`, {
-    method: 'PUT',
-    headers: await withPlayerAdminSecret({
+  const put = await putMedia(
+    `${base}/api/admin/media/${encodeURIComponent(mediaId)}`,
+    await withPlayerAdminSecret({
       'content-type': clip.mimeType || 'application/octet-stream',
       'x-file-name': encodeURIComponent(clip.filename),
     }),
-    body: clip.blob,
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(playerLockedMessage(response, `Nepavyko įkelti ${clip.filename}`, result));
+    file,
+    onProgress
+  );
+  const result = put.json as { path?: unknown; error?: string };
+  if (!put.ok) {
+    throw new Error(
+      playerLockedMessage(
+        put.response ?? ({ status: put.status } as Response),
+        `Nepavyko įkelti ${clip.filename}`,
+        result
+      )
+    );
   }
   const kind = clipKind(clip);
   const uploaded = {
@@ -210,11 +258,12 @@ async function uploadClip(
 /** Įkelia failą į player.piksel.lt iškart (ne per Live). */
 export async function pushClipToPlayer(
   orderId: string,
-  clip: OrderClipRecord & { blob?: Blob }
+  clip: OrderClipRecord & { blob?: Blob },
+  options?: { onProgress?: ClipUploadProgress }
 ): Promise<{ id: string; path: string; onServerAt?: string }> {
   const existing = uploadedFromClip(orderId, clip);
   if (existing) return { id: existing.id, path: existing.path, onServerAt: clip.onServerAt };
-  const uploaded = await uploadClip(getPlayerApiBase(), orderId, clip);
+  const uploaded = await uploadClip(getPlayerApiBase(), orderId, clip, options?.onProgress);
   return { id: uploaded.id, path: uploaded.path, onServerAt: uploaded.onServerAt };
 }
 
@@ -310,14 +359,99 @@ export async function publishOrderToPlayer(
   };
 }
 
-export async function unpublishOrderFromPlayer(orderId?: string): Promise<void> {
+export type PlayerStoredMedia = {
+  id: string;
+  path: string;
+  kind: string;
+  width?: number;
+  height?: number;
+  duration?: number;
+};
+
+/** Įkelia klipą tik jei grotuve jo dar nėra. */
+export async function ensureOrderClipsOnPlayer(
+  orderId: string,
+  clips: Array<OrderClipRecord & { blob?: Blob }>
+): Promise<PlayerStoredMedia[]> {
   const base = getPlayerApiBase();
+  const stored: PlayerStoredMedia[] = [];
+  for (const clip of clips) {
+    const existing = uploadedFromClip(orderId, clip);
+    const media = existing || (await uploadClip(base, orderId, clip));
+    stored.push({
+      id: media.id,
+      path: media.path,
+      kind: media.kind,
+      width: media.width,
+      height: media.height,
+      duration: media.duration,
+    });
+  }
+  return stored;
+}
+
+/** Išsiunčia jau grotuve gulintį klipą su kitu periodu ir valandomis. Failo nekelia. */
+export async function publishStoredCampaign(
+  input: {
+    id: string;
+    client: string;
+    from: string;
+    to: string;
+    screen: string;
+    grid: boolean[][];
+    media: PlayerStoredMedia[];
+    clockOverlay?: boolean;
+  },
+  options?: { secret?: string; base?: string }
+): Promise<void> {
+  if (!input.media.length) throw new Error('Nėra klipo šiam ekranui');
+  const base = options?.base || getPlayerApiBase();
+  const headers = options?.secret
+    ? { 'content-type': 'application/json', 'x-piksel-secret': options.secret }
+    : await withPlayerAdminSecret({ 'content-type': 'application/json' });
+  const response = await fetch(`${base}/api/admin/campaigns/publish`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      id: input.id,
+      client: input.client,
+      from: input.from,
+      to: input.to,
+      clipDuration: 10,
+      grid: input.grid,
+      screens: [input.screen],
+      media: input.media.map((item) => ({
+        ...item,
+        forScreens: [input.screen],
+        clockOverlay: input.clockOverlay === true,
+      })),
+      clockOverlay: input.clockOverlay === true,
+      viaduct: false,
+      viaductFrequency: 1,
+      mode: 'screens',
+      replaceAll: false,
+    }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.ok) {
+    throw new Error(playerLockedMessage(response, 'API nepriėmė barterio valandų', result));
+  }
+}
+
+export async function unpublishOrderFromPlayer(
+  orderId?: string,
+  options?: { secret?: string; base?: string }
+): Promise<void> {
+  const base = options?.base || getPlayerApiBase();
   if (!orderId) return;
+  const headers = options?.secret
+    ? { 'content-type': 'application/json', 'x-piksel-secret': options.secret }
+    : await withPlayerAdminSecret({ 'content-type': 'application/json' });
   let response: Response;
   try {
     response = await fetch(`${base}/api/admin/campaigns/unpublish`, {
       method: 'POST',
-      headers: await withPlayerAdminSecret({ 'content-type': 'application/json' }),
+      headers,
       body: JSON.stringify({ id: orderId }),
     });
   } catch {

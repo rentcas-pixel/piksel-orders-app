@@ -1,3 +1,4 @@
+import type { DeviceScheduleOverrides } from '@/lib/device-schedule';
 import { getPlayerApiBase, playerAdminCallError, withPlayerAdminSecret } from '@/lib/player-bridge';
 
 export type PlayerDevice = {
@@ -14,7 +15,41 @@ export type PlayerDevice = {
   kioskUser?: string | null;
   kioskPassword?: string | null;
   kioskPasswordAt?: string | null;
+  /** Ekrano darbo valandos (Vilniaus laiku), pvz. { from: '09:00', to: '21:00' }. Nėra = visą dieną. */
+  activeHours?: DeviceActiveHours | null;
 };
+
+export type DeviceActiveHours = { from: string; to: string };
+
+function clockMinutes(value: string | undefined): number | null {
+  const match = String(value ?? '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (h > 24 || m > 59) return null;
+  return h * 60 + m;
+}
+
+/** true, kai ekranas turi darbo valandas ir dabar (Vilniaus laiku) už jų ribų. */
+export function isOutsideActiveHours(
+  hours: DeviceActiveHours | null | undefined,
+  now: Date = new Date()
+): boolean {
+  if (!hours) return false;
+  const from = clockMinutes(hours.from);
+  const to = clockMinutes(hours.to);
+  if (from == null || to == null || from === to) return false;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Vilnius',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value || 0);
+  const minute = get('hour') * 60 + get('minute');
+  const inside = from < to ? minute >= from && minute < to : minute >= from || minute < to;
+  return !inside;
+}
 
 /** Heartbeat version, or a dash when the player did not send one. */
 export function formatDeviceShellVersion(value: string | null | undefined): string {
@@ -61,7 +96,11 @@ export type ScreenOrderToday = {
   publishedAt?: string;
 };
 
-const ONLINE_MS = 60_000;
+/**
+ * Grotuvas siunčia ženklą kas 30 s, serveris „offline“ uždeda jau po 45–90 s.
+ * Vienas pavėlavęs ženklas neturi mirginti etiketes. Tyla iki 3 min. vis dar „įjungtas“.
+ */
+const ONLINE_MS = 3 * 60 * 1000;
 
 export function normalizePlayerScreenName(value: string | null | undefined): string {
   return String(value || '')
@@ -145,6 +184,36 @@ export function screenPlayerStatus(
   return isDeviceOnline(device, now) ? 'online' : 'offline';
 }
 
+/** Stebėjimo kortelė: serverio „offline“ po minutės čia lieka „veikia“, kol ženklas ne senesnis nei 3 min. */
+export function displayedMonitorStatus(
+  screen: Pick<MonitorScreen, 'status' | 'ageMs' | 'stuck' | 'playlistCount'> & {
+    device?: Pick<PlayerDevice, 'activeHours'>;
+  },
+  now: Date = new Date()
+): MonitorStatus {
+  // Už ekrano darbo valandų (pvz. Nordika 09–21) išjungtas PC ar juodas ekranas — ne bėda.
+  if (isOutsideActiveHours(screen.device?.activeHours, now)) return 'paused';
+  const age = screen.ageMs;
+  const fresh = age != null && age <= ONLINE_MS;
+  if (!fresh) return screen.status;
+  if (screen.stuck) return 'warning';
+  // 23:00–06:00 serveris tyčia atiduoda tuščią playlistą — tai ne bėda.
+  if (screen.playlistCount === 0 && !isNightPause(now)) return 'warning';
+  return 'online';
+}
+
+/** Planinė nakties pauzė 23:00–05:59 Europe/Vilnius (kaip player API isOffHours). */
+export function isNightPause(now: Date = new Date()): boolean {
+  const hour = Number(
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Vilnius',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    }).format(now)
+  );
+  return hour < 6 || hour >= 23;
+}
+
 /** Live orderiai (kampanijos), kurie šiandien rodomi šiame ekrane. */
 export function ordersForScreenToday(
   campaigns: PlayerCampaign[],
@@ -208,6 +277,9 @@ type AdminStateResult = {
   ok: boolean;
   devices: PlayerDevice[];
   campaigns: PlayerCampaign[];
+  schedules: Record<string, DeviceScheduleOverrides>;
+  /** Ekranų grupės iš serverio (null — dar neišsaugotos serveryje). */
+  deviceBoard?: unknown;
   error?: string;
 };
 
@@ -228,6 +300,7 @@ export async function fetchAdminState(): Promise<AdminStateResult> {
           ok: false,
           devices: [],
           campaigns: [],
+          schedules: {},
           error: playerAdminCallError(res.status, `API ${res.status}`),
         };
       }
@@ -236,12 +309,19 @@ export async function fetchAdminState(): Promise<AdminStateResult> {
       const campaigns = Array.isArray(body?.campaigns)
         ? (body.campaigns as PlayerCampaign[])
         : [];
-      return { ok: true, devices, campaigns };
+      return {
+        ok: true,
+        devices,
+        campaigns,
+        schedules: schedulesFromState(body?.deviceSchedules),
+        deviceBoard: body?.deviceBoard ?? null,
+      };
     } catch {
       return {
         ok: false,
         devices: [],
         campaigns: [],
+        schedules: {},
         error: `Nepasiekia piksel-api-server (${base})`,
       };
     } finally {
@@ -249,6 +329,19 @@ export async function fetchAdminState(): Promise<AdminStateResult> {
     }
   })();
   return adminStateInflight;
+}
+
+function schedulesFromState(raw: unknown): Record<string, DeviceScheduleOverrides> {
+  if (!raw || typeof raw !== 'object') return {};
+  const schedules: Record<string, DeviceScheduleOverrides> = {};
+  for (const [code, value] of Object.entries(raw as Record<string, unknown>)) {
+    const overrides =
+      value && typeof value === 'object'
+        ? (value as { overrides?: DeviceScheduleOverrides }).overrides
+        : undefined;
+    schedules[code] = overrides && typeof overrides === 'object' ? overrides : {};
+  }
+  return schedules;
 }
 
 export async function listDevices(): Promise<{
@@ -265,6 +358,8 @@ export async function updateDevice(input: {
   screenName?: string;
   width?: number;
   height?: number;
+  /** null = visą dieną (išjungti darbo valandas). */
+  activeHours?: DeviceActiveHours | null;
 }): Promise<{ ok: boolean; device?: PlayerDevice; error?: string }> {
   const base = getPlayerApiBase();
   try {
@@ -276,6 +371,23 @@ export async function updateDevice(input: {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, error: playerAdminCallError(res.status, `API ${res.status}`, body) };
     return { ok: true, device: body.device };
+  } catch {
+    return { ok: false, error: `Nepasiekia API (${base})` };
+  }
+}
+
+/** Ekranų grupės saugomos serveryje — vienodos visiems vartotojams ir naršyklėms. */
+export async function saveDeviceBoardToServer(board: unknown): Promise<{ ok: boolean; error?: string }> {
+  const base = getPlayerApiBase();
+  try {
+    const res = await fetch(`${base}/api/admin/device-board`, {
+      method: 'POST',
+      headers: await withPlayerAdminSecret({ 'content-type': 'application/json' }),
+      body: JSON.stringify({ board }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, error: playerAdminCallError(res.status, `API ${res.status}`, body) };
+    return { ok: true };
   } catch {
     return { ok: false, error: `Nepasiekia API (${base})` };
   }
@@ -375,7 +487,8 @@ export async function saveDeviceSchedule(
   }
 }
 
-export type MonitorStatus = 'online' | 'warning' | 'offline';
+/** paused = už ekrano darbo valandų. */
+export type MonitorStatus = 'online' | 'warning' | 'offline' | 'paused';
 
 export type MonitorNowPlaying = {
   id: string;
@@ -412,6 +525,9 @@ export type MonitorScreen = {
   reportedNowPlaying?: MonitorNowPlaying | null;
   stuck?: boolean;
   stuckReason?: string | null;
+  covered?: boolean;
+  black?: boolean;
+  empty?: boolean;
   screenshotUrl?: string | null;
   screenshotAt?: string | null;
   lastHeartbeatAt?: string | null;
@@ -423,6 +539,8 @@ export type MonitoringSnapshot = {
   syncedAt: string;
   counts: { all: number; online: number; warning: number; offline: number };
   screens: MonitorScreen[];
+  /** Ekranų grupės iš serverio (null — dar neišsaugotos). */
+  deviceBoard?: unknown;
   incidents?: MonitorIncident[];
   alertSettings?: {
     enabled: boolean;
@@ -464,6 +582,7 @@ export async function fetchMonitoring(): Promise<MonitoringResult> {
             offline: Number(body.counts?.offline) || 0,
           },
           screens: Array.isArray(body.screens) ? (body.screens as MonitorScreen[]) : [],
+          deviceBoard: body.deviceBoard ?? null,
           incidents: Array.isArray(body.incidents)
             ? (body.incidents as MonitorIncident[])
             : [],

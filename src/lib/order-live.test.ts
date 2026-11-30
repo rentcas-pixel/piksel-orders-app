@@ -7,6 +7,7 @@ import {
   shortClipNoticeName,
   clipIdsFromLiveStamp,
   liveReconcileNotice,
+  barterClipScreenNames,
   orderLiveClipStamp,
   orderLiveContentKey,
   orderLiveNeedsUpdate,
@@ -415,10 +416,7 @@ describe('describeLiveUpdateNotice', () => {
     });
     const published = snapshotFromLiveState(
       {
-        status: 'live',
         screenNames: ['Mada', 'Panorama'],
-        publishedAt: '2026-09-18T12:31:46.242Z',
-        clipCount: 2,
       },
       order
     );
@@ -449,6 +447,69 @@ describe('describeLiveUpdateNotice', () => {
     ]);
   });
 
+  it('ignores a replaced flag when that file is already in the published stamp', () => {
+    const stamp = 'clip-2|Piksel-2.mp4|||';
+    const order = liveOrder({ from: '2026-10-29', to: '2026-11-30' });
+    const published = buildOrderLiveSnapshot(order, stamp);
+    const current = buildOrderLiveSnapshot(order, stamp);
+    expect(
+      describeLiveUpdateNotice(published, current, {
+        publishedAt: '2026-10-29T08:00:00.000Z',
+        clips: [
+          {
+            id: 'clip-2',
+            filename: 'Piksel-2.mp4',
+            uploadedAt: '2026-10-22T11:03:00.000Z',
+            changedAt: '2026-10-22T11:03:00.000Z',
+            fileChange: 'replaced',
+          },
+        ],
+      })
+    ).toEqual([]);
+  });
+
+  it('ignores a replacement that was already in the order at the last Live', () => {
+    const order = liveOrder({ from: '2026-10-29', to: '2026-11-30' });
+    const published = buildOrderLiveSnapshot(order, '');
+    const current = buildOrderLiveSnapshot(order, 'clip-2|Piksel-2.mp4|||');
+    expect(
+      describeLiveUpdateNotice(published, current, {
+        publishedClipCount: 1,
+        publishedAt: '2026-10-29T08:00:00.000Z',
+        clips: [
+          {
+            id: 'clip-2',
+            filename: 'Piksel-2.mp4',
+            uploadedAt: '2026-10-22T11:03:00.000Z',
+            changedAt: '2026-10-22T11:03:00.000Z',
+            fileChange: 'replaced',
+          },
+        ],
+      })
+    ).toEqual([]);
+  });
+
+  it('keeps a replacement that happened after the last Live', () => {
+    const order = liveOrder({ from: '2026-10-29', to: '2026-11-30' });
+    const published = buildOrderLiveSnapshot(order, '');
+    const current = buildOrderLiveSnapshot(order, 'clip-2|Piksel-2.mp4|||');
+    expect(
+      describeLiveUpdateNotice(published, current, {
+        publishedClipCount: 1,
+        publishedAt: '2026-10-15T08:00:00.000Z',
+        clips: [
+          {
+            id: 'clip-2',
+            filename: 'Piksel-2.mp4',
+            uploadedAt: '2026-10-22T11:03:00.000Z',
+            changedAt: '2026-10-22T11:03:00.000Z',
+            fileChange: 'replaced',
+          },
+        ],
+      })
+    ).toEqual(['Pakeistas klipas „Piksel-2“ 2026-10-22, 14:03']);
+  });
+
   it('uses a stored removal time and leaves the time off when it is missing', () => {
     const published = buildOrderLiveSnapshot(liveOrder({}), 'clip-b|gone.mp4|||');
     const current = buildOrderLiveSnapshot(liveOrder({}), '');
@@ -464,5 +525,29 @@ describe('describeLiveUpdateNotice', () => {
       })
     ).toEqual(['Ištrintas klipas „Gone“ 2026-09-25, 20:13']);
     expect(describeLiveUpdateNotice(published, current)).toEqual(['Ištrintas klipas „Gone“']);
+  });
+
+  it('does not treat an empty clip list as deleted clips while clips are still loading', () => {
+    const published = buildOrderLiveSnapshot(liveOrder({}), 'clip-b|gone.mp4|||');
+    const current = buildOrderLiveSnapshot(liveOrder({}), '');
+    expect(
+      describeLiveUpdateNotice(published, current, { clipsReady: false })
+    ).toEqual([]);
+  });
+});
+
+describe('barterClipScreenNames', () => {
+  it('omits a clip that was cleared to no screens', () => {
+    expect(barterClipScreenNames({ displayScreensManual: true }, undefined, ['Panorama'])).toBeNull();
+  });
+
+  it('keeps an automatic clip on the barter screens', () => {
+    expect(barterClipScreenNames({}, undefined, ['Panorama'])).toEqual(['Panorama']);
+  });
+
+  it('keeps a hand-picked subset', () => {
+    expect(
+      barterClipScreenNames({ displayScreenNames: ['Panorama'] }, ['Panorama'], ['Panorama', 'Kitas'])
+    ).toEqual(['Panorama']);
   });
 });

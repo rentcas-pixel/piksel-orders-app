@@ -22,6 +22,7 @@ import {
   moveDevice,
   removeDeviceGroup,
   renameDeviceGroup,
+  resolveDeviceBoard,
   saveDeviceBoard,
   UNGROUPED_GROUP_ID,
   type DeviceBoard,
@@ -34,6 +35,7 @@ import {
   isDeviceOnline,
   ordersForScreenToday,
   requestDeviceRelaunch,
+  saveDeviceBoardToServer,
   updateDevice,
   type PlayerCampaign,
   type PlayerDevice,
@@ -74,6 +76,9 @@ export default function DevicesPage() {
   const [editName, setEditName] = useState('');
   const [editWidth, setEditWidth] = useState(1152);
   const [editHeight, setEditHeight] = useState(576);
+  const [editHoursOn, setEditHoursOn] = useState(false);
+  const [editHoursFrom, setEditHoursFrom] = useState('09:00');
+  const [editHoursTo, setEditHoursTo] = useState('21:00');
   const [editGroupId, setEditGroupId] = useState(UNGROUPED_GROUP_ID);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -98,6 +103,9 @@ export default function DevicesPage() {
     }
   };
 
+  // Ką tik pakeistos grupės dar keliauja į serverį — kelias sekundes neperrašom jų senu serverio atsakymu.
+  const boardCommittedAt = useRef(0);
+
   const refresh = useCallback(async () => {
     setError(null);
     const result = await fetchAdminState();
@@ -108,6 +116,11 @@ export default function DevicesPage() {
     } else {
       setDevices(result.devices);
       setCampaigns(result.campaigns);
+      if (Date.now() - boardCommittedAt.current > 5_000) {
+        const { board: serverBoard, needsUpload } = resolveDeviceBoard(result.deviceBoard, result.devices);
+        setBoard(saveDeviceBoard(serverBoard));
+        if (needsUpload) void saveDeviceBoardToServer(saveDeviceBoard(serverBoard));
+      }
     }
     setLoading(false);
   }, []);
@@ -123,7 +136,12 @@ export default function DevicesPage() {
   }, [refresh]);
 
   const commitBoard = (next: DeviceBoard) => {
-    setBoard(saveDeviceBoard(next));
+    const saved = saveDeviceBoard(next);
+    boardCommittedAt.current = Date.now();
+    setBoard(saved);
+    void saveDeviceBoardToServer(saved).then((result) => {
+      if (!result.ok) setError(`Grupės neišsaugotos serveryje: ${result.error || 'klaida'}`);
+    });
   };
 
   const ordersCountByDevice = useMemo(() => {
@@ -158,6 +176,9 @@ export default function DevicesPage() {
     setEditName(device.screenName || '');
     setEditWidth(Number(device.width) || 1152);
     setEditHeight(Number(device.height) || 576);
+    setEditHoursOn(!!device.activeHours);
+    setEditHoursFrom(device.activeHours?.from || '09:00');
+    setEditHoursTo(device.activeHours?.to || '21:00');
     setEditGroupId(
       board.membership[device.deviceCode] &&
         board.groups.some((group) => group.id === board.membership[device.deviceCode])
@@ -174,6 +195,7 @@ export default function DevicesPage() {
       screenName: editName.trim(),
       width: editWidth,
       height: editHeight,
+      activeHours: editHoursOn ? { from: editHoursFrom, to: editHoursTo } : null,
     });
     setSaving(false);
     if (!result.ok) {
@@ -683,6 +705,38 @@ export default function DevicesPage() {
                   className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                 />
               </label>
+            </div>
+            <div className="mt-3 text-sm text-gray-700 dark:text-gray-300">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={editHoursOn}
+                  onChange={(e) => setEditHoursOn(e.target.checked)}
+                />
+                Darbo valandos
+              </label>
+              {editHoursOn ? (
+                <div className="mt-2 flex items-center gap-2">
+                  <input
+                    type="time"
+                    value={editHoursFrom}
+                    onChange={(e) => setEditHoursFrom(e.target.value)}
+                    className="rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                  />
+                  <span>–</span>
+                  <input
+                    type="time"
+                    value={editHoursTo}
+                    onChange={(e) => setEditHoursTo(e.target.value)}
+                    className="rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                  />
+                </div>
+              ) : null}
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {editHoursOn
+                  ? 'Už šių valandų ekranas juodas, o Stebėjimas jo nelaiko problema ir laiškų nesiunčia.'
+                  : 'Ekranas rodo visą dieną (išskyrus naktinę pauzę 23:00–06:00).'}
+              </p>
             </div>
             <div className="mt-5 flex justify-end gap-2">
               <button

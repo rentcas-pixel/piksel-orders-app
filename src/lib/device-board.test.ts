@@ -8,6 +8,7 @@ import {
   normalizeDeviceBoard,
   removeDeviceGroup,
   renameDeviceGroup,
+  resolveDeviceBoard,
   UNGROUPED_GROUP_ID,
 } from '@/lib/device-board';
 
@@ -79,5 +80,28 @@ describe('device board', () => {
       'video',
     ]);
     expect(board.groups.find((group) => group.id === 'video')?.name).toBe('Video');
+  });
+});
+
+describe('grupės serveryje (resolveDeviceBoard)', () => {
+  const devices = [
+    { deviceCode: 'V1', width: 3040, height: 240 },
+    { deviceCode: 'S1', width: 1152, height: 576 },
+  ];
+  it('serverio grupės laimi, naujas viadukas priskiriamas automatiškai', () => {
+    const server = { groups: [{ id: 'viadukai', name: 'Viadukai' }], membership: { S1: 'ungrouped' }, order: {} };
+    const { board, needsUpload } = resolveDeviceBoard(server, devices);
+    expect(board.membership.V1).toBe('viadukai');
+    expect(board.membership.S1).toBe('ungrouped');
+    expect(needsUpload).toBe(true);
+  });
+  it('nieko naujo — nekeliam', () => {
+    const server = { groups: [{ id: 'viadukai', name: 'Viadukai' }], membership: { V1: 'viadukai', S1: 'ungrouped' }, order: {} };
+    expect(resolveDeviceBoard(server, devices).needsUpload).toBe(false);
+  });
+  it('serveryje nėra, naršyklė tuščia — nekeliam, bet viadukai rodomi grupėje', () => {
+    const { board, needsUpload } = resolveDeviceBoard(null, devices);
+    expect(board.membership.V1).toBe('viadukai');
+    expect(needsUpload).toBe(false);
   });
 });

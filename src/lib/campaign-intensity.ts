@@ -56,6 +56,21 @@ function getSelectedModeFromGrid(grid: number[]): number {
   return PRESET_GRID_KEYS.indexOf(key);
 }
 
+/** Grid šablonas pagal intensyvumo mygtuką (Max / Medi / Min / Pikas). */
+export function buildCampaignIntensityGrid(
+  label: (typeof CAMPAIGN_INTENSITY_LABELS)[number]
+): number[] {
+  const index = CAMPAIGN_INTENSITY_LABELS.indexOf(label);
+  if (index < 0) {
+    return Array(CAMPAIGN_GRID_COL_COUNT * CAMPAIGN_GRID_ROW_COUNT).fill(1);
+  }
+  return PRESET_GRID_KEYS[index].split('').map((v) => Number(v));
+}
+
+export function resolveCampaignIntensityIndex(grid: number[]): number {
+  return getSelectedModeFromGrid(grid);
+}
+
 /**
  * Intensyvumas eksporte: Max / Medi / Min / Pikas / Individualus (pagal grid).
  * Viadukų dažnio (Kas 1/2/4 min.) kol kas nenaudojame — tik grid šablonai.

@@ -124,6 +124,44 @@ export function saveDeviceBoard(board: DeviceBoard): DeviceBoard {
   return next;
 }
 
+/** Viadukų ekranai labai platūs (3040×240). */
+export function isViaductSize(device: { width?: number; height?: number }): boolean {
+  const w = Number(device.width) || 0;
+  const h = Number(device.height) || 0;
+  return h > 0 && w / h >= 8;
+}
+
+/** Nauji (dar niekur nepadėti) viadukų ekranai automatiškai į „Viadukai“. */
+export function autoAssignDevices<T extends { deviceCode: string; width?: number; height?: number }>(
+  board: DeviceBoard,
+  devices: T[]
+): DeviceBoard {
+  if (!board.groups.some((group) => group.id === 'viadukai')) return board;
+  let next = board;
+  for (const device of devices) {
+    if (next.membership[device.deviceCode]) continue;
+    if (isViaductSize(device)) next = moveDevice(next, device.deviceCode, 'viadukai');
+  }
+  return next;
+}
+
+/**
+ * Serverio grupės, o jei serveryje jų dar nėra — šios naršyklės (localStorage) grupės.
+ * needsUpload: serveryje nebuvo arba pridėti nauji viadukai → reikia išsaugoti serveryje.
+ */
+export function resolveDeviceBoard<T extends { deviceCode: string; width?: number; height?: number }>(
+  serverRaw: unknown,
+  devices: T[]
+): { board: DeviceBoard; needsUpload: boolean } {
+  const fromServer = serverRaw && typeof serverRaw === 'object';
+  const base = fromServer ? normalizeDeviceBoard(serverRaw) : loadDeviceBoard();
+  const board = autoAssignDevices(base, devices);
+  // Serveryje dar nėra: keliam tik tikrai sudėliotas šios naršyklės grupes,
+  // kad tuščia kita naršyklė neperrašytų kažkieno sudėliotų.
+  const needsUpload = fromServer ? board !== base : Object.keys(base.membership).length > 0;
+  return { board, needsUpload };
+}
+
 export function groupIdForDevice(board: DeviceBoard, deviceCode: string): string {
   const id = board.membership[deviceCode];
   if (id && board.groups.some((group) => group.id === id)) return id;

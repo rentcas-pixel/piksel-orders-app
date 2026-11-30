@@ -1,5 +1,6 @@
 import type { Order } from '@/types';
 import {
+  clipScreensAreManual,
   evaluateOrderClips,
   listOrderClips,
   resolveOrderClipScreens,
@@ -7,7 +8,9 @@ import {
   type OrderClipScreen,
 } from '@/lib/order-clips';
 import { getTestOrder, isTestOrder, upsertTestOrder, type TestOrder } from '@/lib/test-orders';
-import { publishOrderToPlayer, unpublishOrderFromPlayer } from '@/lib/player-bridge';
+import { ensureOrderClipsOnPlayer, publishOrderToPlayer, unpublishOrderFromPlayer } from '@/lib/player-bridge';
+import { syncLiveBarters } from '@/lib/barter-sync';
+import { rebalanceMediAfterLive } from '@/lib/medi-rebalance-client';
 import { parseDateOnlyLocal } from '@/lib/date-utils';
 import { formatNoticeChangeTime } from '@/lib/clip-times';
 
@@ -72,6 +75,8 @@ export type OrderLivePublishResult = {
     received: boolean;
     onlineDevices?: string[];
   };
+  /** Barterio valandų perskaičiavimas. Tuščia, kai grotuvas sutapo. */
+  notice?: string;
 };
 
 export function getOrderLiveState(order: Order): OrderLiveState {
@@ -167,23 +172,27 @@ function formatLtDateRange(fromIso: string, toIso: string): string | null {
 
 export function orderLiveClipStamp(
   clips: Array<
-    Pick<OrderClipRecord, 'id' | 'filename' | 'displayFrom' | 'displayTo' | 'displayScreenNames'>
+    Pick<
+      OrderClipRecord,
+      'id' | 'filename' | 'displayFrom' | 'displayTo' | 'displayScreenNames' | 'displayScreensManual'
+    >
   >
 ): string {
   return [...clips]
-    .map((clip) =>
-      [
+    .map((clip) => {
+      const screens = (clip.displayScreenNames || [])
+        .map((name) => String(name || '').trim().toLocaleLowerCase('lt-LT'))
+        .filter(Boolean)
+        .sort()
+        .join(',');
+      return [
         String(clip.id || ''),
         String(clip.filename || '').trim(),
         String(clip.displayFrom || ''),
         String(clip.displayTo || ''),
-        (clip.displayScreenNames || [])
-          .map((name) => String(name || '').trim().toLocaleLowerCase('lt-LT'))
-          .filter(Boolean)
-          .sort()
-          .join(','),
-      ].join('|')
-    )
+        clip.displayScreensManual && !screens ? '#' : screens,
+      ].join('|');
+    })
     .sort()
     .join(';');
 }
@@ -453,8 +462,11 @@ function clipActionLines(
     publishedAt?: string | null;
     clips?: LiveClipFact[];
     removals?: LiveClipRemoval[];
+    /** Kol klipų sąrašas neįkrautas, tuščias stampas nėra ištrynimas. */
+    clipsReady?: boolean;
   }
 ): string[] {
+  if (options?.clipsReady === false) return [];
   const publishedEntries = parseClipStamp(published?.clipStamp);
   const currentEntries = parseClipStamp(current.clipStamp);
   const clips = options?.clips || [];
@@ -490,7 +502,7 @@ function clipActionLines(
           entry.filename,
           at
         );
-      } else if (prev.filename !== entry.filename || fact?.fileChange === 'replaced') {
+      } else if (prev.filename !== entry.filename) {
         push('replaced', entry.filename || prev.filename, storedClipChangeTime(fact));
       }
     }
@@ -501,10 +513,9 @@ function clipActionLines(
   const pending = clips
     .filter((clip) => {
       if (clip.onScreensAt) return false;
-      if (clip.fileChange === 'replaced') return true;
-      const uploaded = Date.parse(String(clip.uploadedAt || ''));
+      const uploaded = Date.parse(String(clip.changedAt || clip.uploadedAt || ''));
       if (Number.isFinite(publishedAt) && Number.isFinite(uploaded)) return uploaded > publishedAt;
-      return clip.fileChange === 'added';
+      return clip.fileChange === 'replaced' || clip.fileChange === 'added';
     })
     .sort((a, b) => Date.parse(String(a.uploadedAt || '')) - Date.parse(String(b.uploadedAt || '')));
 
@@ -532,6 +543,8 @@ export function describeLiveUpdateNotice(
     planChangedAt?: string | null;
     clips?: LiveClipFact[];
     removals?: LiveClipRemoval[];
+    /** Kol klipų sąrašas neįkrautas, tuščias stampas nėra ištrynimas. */
+    clipsReady?: boolean;
   }
 ): string[] {
   const lines: string[] = [];
@@ -611,14 +624,17 @@ function rememberIdleLive(order: Order): OrderLiveState {
   const idle: OrderLiveState = { status: 'idle' };
   if (isTestOrder(order)) {
     const existing = getTestOrder(order.id) || (order as TestOrder);
-    upsertTestOrder({
-      ...existing,
-      details: {
-        ...(existing.details || { isTest: true }),
-        isTest: true,
-        live: idle,
+    upsertTestOrder(
+      {
+        ...existing,
+        details: {
+          ...(existing.details || { isTest: true }),
+          isTest: true,
+          live: idle,
+        },
       },
-    });
+      { keepUpdated: true }
+    );
   }
   return idle;
 }
@@ -764,6 +780,11 @@ export async function publishOrderLive(order: Order): Promise<OrderLivePublishRe
   const publishedOrder = isTestOrder(order)
     ? { ...(getTestOrder(order.id) || order), ...order, approved: true }
     : order;
+
+  if (publishedOrder.details?.barter === true) {
+    return publishBarterOrderLive(publishedOrder, prepared);
+  }
+
   const publishedSnapshot = buildOrderLiveSnapshot(
     publishedOrder,
     orderLiveClipStamp(clips)
@@ -804,6 +825,12 @@ export async function publishOrderLive(order: Order): Promise<OrderLivePublishRe
     });
   }
 
+  // Medi („kas 2 val.“) orderių valandos perskirstomos aplink šį orderį (jo paties grid nejudinamas).
+  // Prieš barterį — remimas turi užpildyti jau perskirstytas valandas.
+  const rebalanceNotice = await rebalanceMediAfterLive(publishedOrder.id);
+
+  await refreshBarterAfterRosterChange();
+
   return {
     live,
     screens: evaluation.pikselScreens.filter((s) =>
@@ -814,12 +841,95 @@ export async function publishOrderLive(order: Order): Promise<OrderLivePublishRe
     coveredCount: evaluation.result.coveredKeys.length,
     isPartial,
     player,
+    ...(rebalanceNotice ? { notice: rebalanceNotice } : {}),
   };
 }
 
+/** null — klipo į barterį nedėti. Tuščias sąrašas barter sync laiko visais ekranais. */
+export function barterClipScreenNames(
+  clip: Pick<OrderClipRecord, 'displayScreenNames' | 'displayScreensManual'>,
+  assigned: string[] | undefined,
+  fallback: string[]
+): string[] | null {
+  if (assigned?.length) return assigned;
+  if (clipScreensAreManual(clip)) return null;
+  return fallback;
+}
+
+async function publishBarterOrderLive(
+  order: Order,
+  prepared: Awaited<ReturnType<typeof prepareOrderLivePublish>>
+): Promise<OrderLivePublishResult> {
+  const { evaluation, clips } = prepared;
+  const uploaded = await ensureOrderClipsOnPlayer(order.id, clips);
+  const screensByClip = new Map(
+    evaluation.matchedAssignments.map((item) => [item.clipId, item.screenNames])
+  );
+  const barterMedia = clips.flatMap((clip, index) => {
+    const screenNames = barterClipScreenNames(
+      clip,
+      screensByClip.get(clip.id),
+      evaluation.publishableScreenNames
+    );
+    if (!screenNames) return [];
+    return [{ ...uploaded[index], screenNames }];
+  });
+  const screenNames = evaluation.publishableScreenNames;
+  const live: OrderLiveState = {
+    status: 'live',
+    publishedAt: new Date().toISOString(),
+    partial: !evaluation.result.isComplete,
+    clipCount: evaluation.publishableClipIds.length,
+    screenNames,
+    playerItemCount: barterMedia.length,
+  };
+
+  if (isTestOrder(order)) {
+    const existing = getTestOrder(order.id) || (order as TestOrder);
+    upsertTestOrder({
+      ...existing,
+      client: order.client,
+      from: order.from,
+      to: order.to,
+      approved: true,
+      media_received: true,
+      details: {
+        ...(existing.details || { isTest: true }),
+        isTest: true,
+        live,
+        barterMedia,
+      },
+    });
+  }
+
+  await syncLiveBarters();
+  const saved = isTestOrder(order) ? getTestOrder(order.id) : null;
+
+  return {
+    live: saved?.details?.live?.status === 'live' ? saved.details.live : live,
+    screens: evaluation.pikselScreens.filter((screen) =>
+      screenNames.some((name) => name.toLowerCase() === String(screen.name || '').toLowerCase())
+    ),
+    clipCount: evaluation.publishableClipIds.length,
+    requiredCount: evaluation.required.length,
+    coveredCount: evaluation.result.coveredKeys.length,
+    isPartial: !evaluation.result.isComplete,
+  };
+}
+
+async function refreshBarterAfterRosterChange(): Promise<void> {
+  try {
+    await syncLiveBarters();
+  } catch {
+    /* Barterio pastaba ne šio užsakymo reikalas — modalėje jos nerodom. */
+  }
+}
+
 export async function unpublishOrderLive(order: Order): Promise<OrderLiveState> {
-  await unpublishOrderFromPlayer(order.id);
   const live: OrderLiveState = { status: 'idle' };
+  if (order.details?.barter !== true) {
+    await unpublishOrderFromPlayer(order.id);
+  }
   if (isTestOrder(order)) {
     const existing = getTestOrder(order.id) || (order as TestOrder);
     upsertTestOrder({
@@ -831,6 +941,19 @@ export async function unpublishOrderLive(order: Order): Promise<OrderLiveState> 
         live,
       },
     });
+  }
+  if (order.details?.barter === true) {
+    await unpublishOrderFromPlayer(order.id).catch(() => {});
+  }
+  if (order.details?.barter !== true) {
+    // Nuėmus orderį likę Medi orderiai gali pasiskirstyti tolygiau.
+    await rebalanceMediAfterLive();
+  }
+  try {
+    await syncLiveBarters();
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'Barterio valandų atnaujinti nepavyko.';
+    throw new Error(`Užsakymas nuimtas. ${detail}`);
   }
   return live;
 }

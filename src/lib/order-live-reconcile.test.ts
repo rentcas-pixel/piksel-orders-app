@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const unpublishOrderFromPlayer = vi.fn();
+const { unpublishOrderFromPlayer, upsertTestOrder } = vi.hoisted(() => ({
+  unpublishOrderFromPlayer: vi.fn(),
+  upsertTestOrder: vi.fn((...args: unknown[]) => args[0]),
+}));
 
 vi.mock('@/lib/player-bridge', () => ({
   publishOrderToPlayer: vi.fn(),
@@ -22,7 +25,7 @@ vi.mock('@/lib/order-clips', () => ({
 vi.mock('@/lib/test-orders', () => ({
   isTestOrder: (order: { id?: string } | null | undefined) => String(order?.id || '').startsWith('test-'),
   getTestOrder: () => null,
-  upsertTestOrder: (order: unknown) => order,
+  upsertTestOrder: (...args: unknown[]) => upsertTestOrder(...args),
 }));
 
 import { reconcileOrderLiveState } from '@/lib/order-live';
@@ -49,6 +52,7 @@ function order(live: Order['details']): Order {
 describe('reconcileOrderLiveState on open', () => {
   beforeEach(() => {
     unpublishOrderFromPlayer.mockReset();
+    upsertTestOrder.mockClear();
   });
 
   it('does not call the player for a local Live flag', async () => {
@@ -58,6 +62,10 @@ describe('reconcileOrderLiveState on open', () => {
     expect(unpublishOrderFromPlayer).not.toHaveBeenCalled();
     expect(result.state.status).toBe('idle');
     expect(result.notice).toBeUndefined();
+    expect(upsertTestOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'test-open', updated: '2026-09-25' }),
+      { keepUpdated: true }
+    );
   });
 
   it('keeps the window data when the player rejects the key', async () => {

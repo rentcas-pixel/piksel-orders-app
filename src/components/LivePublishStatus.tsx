@@ -105,7 +105,7 @@ export function LivePublishStatus({
           disabled={sending}
           className="mt-3 inline-flex items-center rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
         >
-          {sending ? 'Siunčiama…' : 'Live'}
+          {sending ? 'Siunčiama…' : 'Atnaujinti ekranuose'}
         </button>
       ) : null}
     </div>
