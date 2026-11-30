@@ -6,6 +6,12 @@ import {
   type AgencyPeriodTab,
 } from '@/lib/agency-orders';
 import { getOrdersServer } from '@/lib/pocketbase-server';
+import { listPlayAgencyOrdersPage } from '@/lib/play-agency-orders';
+import {
+  agencyKeysFor,
+  isPlayAgencyPortalRequest,
+  loadPlayOrdersForAgencies,
+} from '@/lib/play-agency-portal';
 
 export const maxDuration = 60;
 
@@ -35,6 +41,44 @@ export async function GET(request: Request) {
   const perPage = parseInt(searchParams.get('perPage') ?? '20', 10);
   const sort = searchParams.get('sort') ?? '-updated';
   const matchValues = session.agency.pocketbase_values;
+
+  if (await isPlayAgencyPortalRequest()) {
+    const orders = await loadPlayOrdersForAgencies();
+    const agencyKeys = agencyKeysFor(session.agency);
+    const safePage = Number.isFinite(page) ? page : 1;
+    const safePerPage = Math.min(Number.isFinite(perPage) ? perPage : 20, 500);
+    if (mode === 'calendar') {
+      const calendarYear = parseInt(searchParams.get('calendarYear') ?? String(new Date().getFullYear()), 10);
+      const calendarMonth = parseInt(searchParams.get('calendarMonth') ?? String(new Date().getMonth() + 1), 10);
+      return Response.json(
+        listPlayAgencyOrdersPage(orders, {
+          agencyKeys,
+          searchQuery,
+          filters: {
+            status: filters.status,
+            client: filters.client,
+            month: String(calendarMonth).padStart(2, '0'),
+            year: String(calendarYear),
+          },
+          periodTab: 'all',
+          page: safePage,
+          perPage: safePerPage,
+          sort,
+        })
+      );
+    }
+    return Response.json(
+      listPlayAgencyOrdersPage(orders, {
+        agencyKeys,
+        searchQuery,
+        filters,
+        periodTab,
+        page: safePage,
+        perPage: safePerPage,
+        sort,
+      })
+    );
+  }
 
   if (mode === 'calendar') {
     const filter = buildAgencyCalendarFilter({

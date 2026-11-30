@@ -1,5 +1,6 @@
 import { agencyUnauthorizedResponse, getAgencySession } from '@/lib/agency-auth';
 import { getAgencyInvoicesCached } from '@/lib/agency-portal-cache';
+import { isPlayAgencyPortalRequest, listPlayAgencyInvoices } from '@/lib/play-agency-portal';
 
 export const maxDuration = 60;
 
@@ -19,7 +20,9 @@ export async function GET() {
   }
 
   try {
-    const items = await getAgencyInvoicesCached(session.agency);
+    const items = (await isPlayAgencyPortalRequest())
+      ? await listPlayAgencyInvoices(session.agency)
+      : await getAgencyInvoicesCached(session.agency);
     return Response.json({ items });
   } catch (error) {
     const message =
