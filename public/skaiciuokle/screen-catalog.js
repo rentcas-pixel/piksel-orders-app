@@ -420,7 +420,7 @@ window.PIKSEL_SCREEN_CATALOG = {
       },
       "link": "https://www.piksel.lt/ekranai/mazeikiai",
       "id": "n7sr9hbbkr2uvao",
-      "image": "/skaiciuokle/assets/screen-photos/regionai-mazeikiai.jpg"
+      "image": "/skaiciuokle/assets/screen-photos/regionai-mazeikiai-20261201.webp"
     },
     {
       "city": "Panevėžys",
